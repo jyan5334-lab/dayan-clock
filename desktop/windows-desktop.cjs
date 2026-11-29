@@ -70,10 +70,12 @@ function createDesktopHost(userData) {
     },
     async detach(window) {
       await stopWatcher();
-      window.setIgnoreMouseEvents(false);
-      if (!snapshot) return;
+      if (!snapshot) { window.setIgnoreMouseEvents(false); return; }
       const result = await run(['detach', ...identity(window), snapshot.originalStyle, snapshot.originalExtendedStyle]);
       snapshot = null;
+      // Electron changes layered composition when toggling mouse transparency.
+      // Do that only after the window is no longer an Explorer child.
+      window.setIgnoreMouseEvents(false);
       return result;
     }
   };

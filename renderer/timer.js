@@ -19,6 +19,19 @@
   const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;
   const refresh=()=>{if(globalThis.lucide)globalThis.lucide.createIcons({attrs:{width:16,height:16}});};
   let presentationLayout=window.dayanPresentationLayout;
+  let positionFrame;
+  const reportClockBounds=()=>{
+    if(positionFrame||document.documentElement.dataset.desktopHosted!=='true'||!displaySettings.dragClock||!displaySettings.showClockDate)return;
+    positionFrame=requestAnimationFrame(()=>{
+      positionFrame=null;
+      const section=root.querySelector('section:not([hidden])');
+      const rects=[...(section?.querySelectorAll('.readout,.date,.artwork,.ring,.almanac')||[])].filter(element=>!element.closest('.designed .readout')).map(element=>element.getBoundingClientRect()).filter(rect=>rect.width>0&&rect.height>0);
+      if(!rects.length)return;
+      const x=Math.min(...rects.map(rect=>rect.x)),y=Math.min(...rects.map(rect=>rect.y));
+      window.dayan?.reportClockDragBounds?.({x,y,width:Math.max(...rects.map(rect=>rect.right))-x,height:Math.max(...rects.map(rect=>rect.bottom))-y});
+    });
+  };
+  addEventListener('resize',reportClockBounds);
   const syncPresentationLayout=layout=>{
     presentationLayout=layout;
     const all=layout?.scope==='all'&&layout.area&&layout.content;
@@ -41,6 +54,7 @@
     const dx=active?position.x*width:0,dy=active?position.y*height:0;
     const elements=[...model.app.querySelectorAll('.readout,.date,.artwork,.ring,.marker,.almanac')].filter(element=>!element.closest('.artwork .readout'));
     elements.forEach(element=>{element.style.translate=`${dx}px ${dy}px`;});
+    reportClockBounds();
   };
   syncPresentationLayout(window.dayanPresentationLayout);
   root.addEventListener('dayan:presentation-layout',event=>syncPresentationLayout(event.detail));
@@ -285,7 +299,7 @@
       new globalThis.Tweak({container:app,onChange:()=>app.style.setProperty('--accent',appearance.accent)}).addColorPicker(appearance,'accent',{label:'强调色',reference:'--accent'});
     }
   });
-  root.addEventListener('dayan:refresh',()=>models.forEach(model=>model.render()));
+  root.addEventListener('dayan:refresh',()=>{models.forEach(model=>model.render());reportClockBounds();});
   root.addEventListener('dayan:display-settings',event=>{displaySettings=event.detail||displaySettings;models.forEach(model=>{model.render();applyClockPosition(model);});});
   root.addEventListener('dayan:checkpoint',save);
   refresh();
@@ -293,6 +307,7 @@
   const tick=()=>{
     if(!root.isConnected)return;
     if(sharedState.running||sharedState.clock)models.filter(m=>!m.section.hidden).forEach(m=>m.render());
+    reportClockBounds();
     // The HTML wallpaper owns its own requestAnimationFrame loop. Keep the
     // clock renderer responsive without repainting every style at 25 Hz.
     ticker=setTimeout(tick,sharedState.running&&!sharedState.clock?40:250);

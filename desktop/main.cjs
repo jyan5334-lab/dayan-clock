@@ -11,6 +11,7 @@ const { createDesktopHost } = require('./windows-desktop.cjs');
 const { createRenderDiagnostics } = require('./render-diagnostics.cjs');
 const { createWallpaperControls } = require('./wallpaper-controls.cjs');
 const { createPresentationEditor } = require('./presentation-editor.cjs');
+const { createClockPositionEditor } = require('./clock-position.cjs');
 const recovery = require('./password-recovery.cjs');
 const { createKeyboardGuard } = require('./keyboard-guard.cjs');
 const { configureWindowsStartup } = require('./windows-startup.cjs');
@@ -48,6 +49,16 @@ let keyboardGuard, lockStarting = false, unlockInputEnabled = false;
 let fullscreenBeforeLock = false;
 let configuredAutoStart;
 const presentationEditor = createPresentationEditor();
+const clockPositionEditor = createClockPositionEditor({
+  active: () => Boolean(desktopWindowHosted && isPresentationFullscreen() && !securityLocked && !quitting && state.displaySettings?.dragClock && state.displaySettings?.showClockDate !== false),
+  readPosition: () => ({ ...normalizeDisplaySettings(state.displaySettings).clockPosition }),
+  onPosition: position => {
+    state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), clockPosition: position };
+    broadcastPreferences();
+    scheduleSave();
+  },
+  onDone: () => stopClockDrag()
+});
 let recoveryGrant = null, recoveryEditing = false;
 let lockDesktop, shortcutError = '';
 const stateFile = () => path.join(app.getPath('userData'), 'preferences.json');
@@ -524,7 +535,16 @@ function flushState() {
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(flushState, 150); }
 function trusted(event) { return Boolean((mainWindow && event.sender === mainWindow.webContents) || event.sender === presentationEditor.window?.webContents); }
 function broadcastPreferences(sender) {
+  clockPositionEditor.sync();
   for (const win of [mainWindow, presentationEditor.window]) if (win && !win.isDestroyed() && win.webContents !== sender) win.webContents.send('dayan:preferences', { widget: state.widget, style: state.style, displaySettings: state.displaySettings, windowLayers: state.windowLayers, autoStart: state.autoStart });
+}
+function stopClockDrag() {
+  if (state.displaySettings?.dragClock) {
+    state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), dragClock: false };
+    broadcastPreferences();
+    flushState();
+  }
+  clockPositionEditor.close();
 }
 function passwordRecord() {
   const security = state.security;
@@ -606,6 +626,7 @@ function queueWindowedRestore() {
 }
 async function leavePresentation() {
   presentationRequested = false;
+  stopClockDrag();
   restoringBounds = true;
   wallpaperControls?.hide();
   if (desktopHostDesired || desktopWindowHosted) await setDesktopWindowMode(false);
@@ -748,15 +769,16 @@ function setDesktopWindowMode(hosted, display) {
         if (request !== desktopHostRequest || window.isDestroyed()) return;
         try {
           await desktopHost.attach(window, screen.dipToScreenRect(window, area));
-          renderDiagnostics?.record('desktop-attach', { bounds: area, alreadyHosted: desktopWindowHosted });
+          renderDiagnostics?.record('desktop-attach', { bounds: area, alreadyHosted: desktopWindowHosted, attempt: attempt + 1, attempts });
           break;
         }
         catch (error) {
-          if (attempt + 1 === attempts || !/icon layer was not found|desktop parenting|desktop parent changed/i.test(error.message)) throw error;
+          const retryable = /icon layer was not found|desktop parenting|desktop parent changed|desktop composition|desktop positioning|desktop resizing/i.test(error?.message || '');
+          renderDiagnostics?.record('desktop-attach-retry', { bounds: area, attempt: attempt + 1, attempts, retryable, error: error.message });
+          if (attempt + 1 === attempts || !retryable) throw error;
           await new Promise(resolve => setTimeout(resolve, 500));
         }
       }
-      window.setIgnoreMouseEvents(securityLocked ? false : state.displaySettings?.dragClock !== true, { forward: true });
     }
     else await desktopHost.detach(window);
     desktopWindowHosted = hosted;
@@ -765,6 +787,7 @@ function setDesktopWindowMode(hosted, display) {
     if (request !== desktopHostRequest || window.isDestroyed()) return;
     desktopHostDesired = desktopWindowHosted;
     console.error('Unable to apply desktop window mode:', error.message);
+    renderDiagnostics?.record('desktop-attach-failed', { openedAtLogin, error: error.message });
     if (hosted && !window.isDestroyed()) {
       await desktopHost.detach(window).catch(detachError => console.error('Unable to detach desktop window:', detachError.message));
       desktopHostDesired = desktopWindowHosted = false;
@@ -829,16 +852,19 @@ function restorePinnedState() {
 }
 function notify() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  clockPositionEditor.sync();
   refreshTrayMenu();
   mainWindow.webContents.send('dayan:window-state', { pinned: state.pinned === true, fullscreen: isPresentationFullscreen(), desktopHosted: desktopWindowHosted, windowLayers: normalizeWindowLayers(state.windowLayers), presentationLayout: presentationLayout(), ...securitySnapshot() });
   presentationEditor.window?.webContents.send('dayan:window-state', { pinned: false, fullscreen: false, ...securitySnapshot() });
 }
 
 function setupIPC() {
+  ipcMain.on('dayan:clock-drag-bounds', (event, rect) => {
+    if (mainWindow && event.sender === mainWindow.webContents) clockPositionEditor.update(rect, presentationLayout());
+  });
   ipcMain.handle('dayan:clock-drag-mode', (event, enabled) => {
     if (!trusted(event) || securityLocked || typeof enabled !== 'boolean') return false;
     state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), dragClock: enabled };
-    if (desktopWindowHosted && mainWindow && !mainWindow.isDestroyed()) mainWindow.setIgnoreMouseEvents(!enabled, { forward: true });
     flushState();
     broadcastPreferences(event.sender);
     return true;
@@ -870,7 +896,6 @@ function setupIPC() {
     if (payload.displaySettings && typeof payload.displaySettings === 'object') state.displaySettings = normalizeDisplaySettings(payload.displaySettings);
     if (payload.windowLayers && typeof payload.windowLayers === 'object') state.windowLayers = normalizeWindowLayers(payload.windowLayers);
     if (typeof payload.autoStart === 'boolean') state.autoStart = applyAutoStart(payload.autoStart);
-    if (desktopWindowHosted && mainWindow && !mainWindow.isDestroyed()) mainWindow.setIgnoreMouseEvents(securityLocked ? false : state.displaySettings.dragClock !== true, { forward: true });
     if (isPresentationFullscreen()) applyPresentationWindow(); else restorePinnedState();
     flushState();
     broadcastPreferences(event.sender);
@@ -884,7 +909,6 @@ function setupIPC() {
     if (payload.displaySettings && typeof payload.displaySettings === 'object') state.displaySettings = normalizeDisplaySettings(payload.displaySettings);
     if (payload.windowLayers && typeof payload.windowLayers === 'object') state.windowLayers = normalizeWindowLayers(payload.windowLayers);
     if (typeof payload.autoStart === 'boolean') state.autoStart = applyAutoStart(payload.autoStart);
-    if (desktopWindowHosted && mainWindow && !mainWindow.isDestroyed()) mainWindow.setIgnoreMouseEvents(securityLocked ? false : state.displaySettings.dragClock !== true, { forward: true });
     if (isPresentationFullscreen()) applyPresentationWindow(); else restorePinnedState();
     flushState();broadcastPreferences(event.sender);event.returnValue = true;
   });
@@ -1026,6 +1050,7 @@ function setupIPC() {
     fullscreenBeforeLock = isPresentationFullscreen();
     preparePresentation();
     securityLocked = true;
+    stopClockDrag();
     recoveryGrant = null;
     presentationEditor.close();
     updateWindow?.hide();
@@ -1155,7 +1180,7 @@ function createWindow() {
     if (securityLocked && !quitting) { event.preventDefault(); return; }
     flushState();
   });
-  mainWindow.on('closed', () => { clearTimeout(restoreBoundsTimer); keyboardGuard?.stop(); wallpaperControls?.destroy(); wallpaperControls = null; mainWindow = null; updateWindow?.destroy(); });
+  mainWindow.on('closed', () => { clockPositionEditor.close(); clearTimeout(restoreBoundsTimer); keyboardGuard?.stop(); wallpaperControls?.destroy(); wallpaperControls = null; mainWindow = null; updateWindow?.destroy(); });
   mainWindow.on('unresponsive', () => { renderDiagnostics?.record('renderer-unresponsive'); keyboardGuard?.stop().then(notify); });
   mainWindow.on('responsive', () => renderDiagnostics?.record('renderer-responsive'));
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -1266,6 +1291,7 @@ else {
   app.on('before-quit', () => {
     renderDiagnostics?.record('session-end');
     quitting = true;
+    clockPositionEditor.close();
     globalShortcut.unregisterAll();
     presentationEditor.close();
     clearTimeout(desktopReconcileTimer);

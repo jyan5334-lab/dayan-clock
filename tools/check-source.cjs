@@ -14,6 +14,7 @@ assert.equal(pkg.version, lock.version, 'Lockfile version differs');
 assert.equal(pkg.version, lock.packages[''].version, 'Root lock package version differs');
 assert.equal(pkg.private, true, 'Package must remain private');
 for (const module of ['desktop/password-recovery.cjs', 'desktop/presentation-editor.cjs', 'desktop/update-schedule.cjs', 'desktop/update-controller.cjs', 'desktop/update-session.cjs', 'desktop/render-diagnostics.cjs']) assert.ok(pkg.build.files.includes(module), `Runtime module missing from package: ${module}`);
+for (const module of ['desktop/clock-position.cjs', 'desktop/clock-position-preload.cjs', 'desktop/clock-position.html', 'desktop/clock-position.js']) assert.ok(pkg.build.files.includes(module), `Position editor missing from package: ${module}`);
 for (const relative of ['index.html', 'desktop/main.cjs', 'desktop/preload.cjs', 'assets/icon.ico', 'assets/icon.png', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
   assert.ok(fs.statSync(path.join(root, relative)).size > 0, `Missing ${relative}`);
 }
