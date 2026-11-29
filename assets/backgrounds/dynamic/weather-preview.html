@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DAYAN 天气效果预览</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: rgba(12, 22, 32, .88);
+      --line: rgba(196, 224, 230, .2);
+      --text: #e7f2f2;
+      --muted: #a7bdc0;
+      --accent: #b8e5d2;
+      --accent-text: #17352f;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-width: 320px; min-height: 100%; background: #0b131c; color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    body { min-height: 100vh; overflow: hidden; }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #0d1522; }
+    .toolbar {
+      position: fixed;
+      z-index: 2;
+      top: 18px;
+      left: 18px;
+      width: min(360px, calc(100vw - 36px));
+      max-height: calc(100vh - 36px);
+      overflow: auto;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      box-shadow: 0 14px 48px rgba(0, 0, 0, .28);
+      backdrop-filter: blur(16px);
+    }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+    .hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+    .group { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .label { margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+    .buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    button {
+      min-height: 34px;
+      padding: 7px 9px;
+      border: 1px solid rgba(197, 224, 224, .25);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, .08);
+      color: var(--text);
+      cursor: pointer;
+      font: inherit;
+      text-align: left;
+    }
+    button:hover { background: rgba(255, 255, 255, .15); }
+    button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+    .status { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; margin: 0; }
+    .status div { min-width: 0; }
+    dt { color: var(--muted); font-size: 11px; }
+    dd { margin: 1px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .footer { margin-top: 13px; color: var(--muted); font-size: 11px; }
+    @media (max-width: 680px) {
+      .toolbar { top: 10px; left: 10px; width: min(330px, calc(100vw - 20px)); max-height: 60vh; }
+    }
+  </style>
+</head>
+<body>
+  <iframe id="scene" title="3D 鹈鹕骑行天气场景" src="island.html?test=1"></iframe>
+
+  <aside class="toolbar" aria-label="天气预览控制面板">
+    <h1>天气效果预览</h1>
+    <p class="hint">这是独立预览页，切换按钮只向当前场景发送测试天气数据。</p>
+
+    <section class="group" style="margin-top:0;padding-top:0;border-top:0">
+      <div class="label">天气状态</div>
+      <div class="buttons" id="weatherButtons"></div>
+    </section>
+
+    <section class="group">
+      <div class="label">当前模拟数据</div>
+      <dl class="status">
+        <div><dt>天气</dt><dd id="condition">-</dd></div>
+        <div><dt>温度</dt><dd id="temperature">-</dd></div>
+        <div><dt>云量</dt><dd id="cloudCover">-</dd></div>
+        <div><dt>日出</dt><dd id="sunrise">-</dd></div>
+        <div><dt>日落</dt><dd id="sunset">-</dd></div>
+        <div><dt>月升</dt><dd id="moonrise">-</dd></div>
+        <div><dt>月落</dt><dd id="moonset">-</dd></div>
+        <div><dt>月相</dt><dd id="moonPhase">-</dd></div>
+        <div><dt>月面照明</dt><dd id="moonIllumination">-</dd></div>
+      </dl>
+    </section>
+
+    <div class="footer">场景仍使用动态壁纸实际的 island.bundle.js 与运行时效果。</div>
+  </aside>
+
+  <script>
+    (() => {
+      const iframe = document.getElementById('scene');
+      const labels = {
+        clear: '晴天',
+        'partly-cloudy': '少云',
+        cloudy: '多云',
+        rain: '小雨',
+        'heavy-rain': '暴雨',
+        storm: '雷雨',
+        fog: '雾',
+        snow: '雪'
+      };
+      const presets = {
+        clear: { condition: 'clear', temperatureC: 26, cloudCover: 8, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        'partly-cloudy': { condition: 'partly-cloudy', temperatureC: 24, cloudCover: 38, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        cloudy: { condition: 'cloudy', temperatureC: 22, cloudCover: 76, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        rain: { condition: 'rain', temperatureC: 18, cloudCover: 90, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        'heavy-rain': { condition: 'heavy-rain', temperatureC: 16, cloudCover: 100, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        storm: { condition: 'storm', temperatureC: 15, cloudCover: 100, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        fog: { condition: 'fog', temperatureC: 17, cloudCover: 88, sunrise: '06:12', sunset: '18:28', moonrise: '20:04', moonset: '07:18', moonPhase: 'Waxing Crescent', moonIllumination: 34 },
+        snow: { condition: 'snow', temperatureC: -2, cloudCover: 92, sunrise: '07:02', sunset: '17:16', moonrise: '19:32', moonset: '08:06', moonPhase: 'Waxing Crescent', moonIllumination: 34 }
+      };
+      const buttons = document.getElementById('weatherButtons');
+      const fields = {
+        condition: document.getElementById('condition'),
+        temperature: document.getElementById('temperature'),
+        cloudCover: document.getElementById('cloudCover'),
+        sunrise: document.getElementById('sunrise'),
+        sunset: document.getElementById('sunset'),
+        moonrise: document.getElementById('moonrise'),
+        moonset: document.getElementById('moonset'),
+        moonPhase: document.getElementById('moonPhase'),
+        moonIllumination: document.getElementById('moonIllumination')
+      };
+
+      function sendWeather(key) {
+        const weather = { ...presets[key] };
+        iframe.contentWindow?.postMessage({ type: 'dayan:wallpaper-context', greetings: true, weather }, '*');
+        fields.condition.textContent = labels[key];
+        fields.temperature.textContent = `${weather.temperatureC} °C`;
+        fields.cloudCover.textContent = `${weather.cloudCover}%`;
+        fields.sunrise.textContent = weather.sunrise;
+        fields.sunset.textContent = weather.sunset;
+        fields.moonrise.textContent = weather.moonrise;
+        fields.moonset.textContent = weather.moonset;
+        fields.moonPhase.textContent = weather.moonPhase;
+        fields.moonIllumination.textContent = `${weather.moonIllumination}%`;
+        for (const button of buttons.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.weather === key));
+      }
+
+      for (const key of Object.keys(presets)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.weather = key;
+        button.textContent = labels[key];
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => sendWeather(key));
+        buttons.append(button);
+      }
+
+      iframe.addEventListener('load', () => {
+        window.setTimeout(() => sendWeather('clear'), 250);
+      });
+      sendWeather('clear');
+    })();
+  </script>
+</body>
+</html>

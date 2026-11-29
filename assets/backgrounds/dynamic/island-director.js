@@ -1,5 +1,5 @@
 (function (host) {
-  const shots = [{mode:'follow',seconds:240},{mode:'side',seconds:240},{mode:'orbit',seconds:300},{mode:'aerial',seconds:180}];
+  const shots = [{mode:'follow',seconds:240},{mode:'side',seconds:240},{mode:'orbit',seconds:300},{mode:'aerial',seconds:180},{mode:'chase',seconds:240},{mode:'low',seconds:240},{mode:'wide',seconds:240},{mode:'overlook',seconds:180},{mode:'coast',seconds:180}];
   const messages = {
     morning:['早上好呀，带着好心情开始今天吧。','新的一天，愿你做事顺心，心情明亮。'],
     noon:['午休一会儿，让下午更有精神。','喝口水，歇歇眼睛，下午继续从容出发。'],

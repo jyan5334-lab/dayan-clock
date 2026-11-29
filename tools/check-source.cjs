@@ -9,6 +9,8 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 const pkg = JSON.parse(read('package.json'));
+assert.ok(pkg.build.files.includes('desktop/weather.cjs'), 'Weather service missing from package');
+assert.equal(pkg.dependencies.suncalc, '1.9.0', 'Astronomy runtime must be pinned');
 const lock = JSON.parse(read('package-lock.json'));
 assert.equal(pkg.version, lock.version, 'Lockfile version differs');
 assert.equal(pkg.version, lock.packages[''].version, 'Root lock package version differs');

@@ -7,58 +7,64 @@ let greetingsAllowed=window.parent===window, greetingUntil=0, greetingAt=-Infini
 let simTime=0, frameCount=0, lastTime=0, raf=0, suspended=false, contextLost=false, hour=0, qualityTier=0, renderCost=0;
 let dateProvider=()=>new Date();
 const nowDate=()=>dateProvider();
+let weatherState=null;
+const weatherLayer=createWeatherLayer({THREE,scene,camera,renderer,sky,skyUniforms,sunLight,hemiLight,env,uWind,uTime,terrain,ocean,road,groundY,roadSample,ROAD_LEN,roadDist,HOUSES,WATER_Y,pelican,bike,ride,cam});
+let astronomyAt=-Infinity, astronomySun=null, astronomyMoon=null;
+function updateAstronomy(date){
+  const loc=weatherState?.location;
+  if(!loc||!Number.isFinite(loc.latitude)||!Number.isFinite(loc.longitude)){astronomySun=null;astronomyMoon=null;return;}
+  if(Math.abs(date.getTime()-astronomyAt)<1000)return;
+  astronomyAt=date.getTime();astronomySun=SunCalc.getPosition(date,loc.latitude,loc.longitude);
+  astronomyMoon=SunCalc.getMoonPosition(date,loc.latitude,loc.longitude);
+}
+function setWeather(weather){weatherState=weather;astronomyAt=-Infinity;weatherLayer.setWeather(weather);}
+function stepWeather(dt){weatherLayer.step(dt);}
+function applyWeatherLighting(){weatherLayer.lighting();}
+/* Rear-quarter cameras preserve the road ahead and the rider silhouette. */
 function setCamMode(mode,animate=true){
-  if(!['follow','side','orbit','aerial'].includes(mode)||mode===cam.mode)return;
-  cam.followBlend=cam.mode!=='aerial'&&mode!=='aerial';
-  cam.fromP.copy(camera.position);cam.fromT.copy(cam.focus);cam.lastRider.set(ride.x,0,ride.z);cam.mode=mode;cam.blend=animate&&cam.init?0:1;
-  actionAt=performance.now()+6500;
+  if(!['follow','side','orbit','aerial','coast','chase','low','wide','overlook'].includes(mode)||mode===cam.mode)return;
+  const overview=value=>['aerial','coast'].includes(value);
+  cam.followBlend=!overview(cam.mode)&&!overview(mode);
+  cam.fromP.copy(camera.position);cam.fromT.copy(cam.focus);cam.lastRider.set(ride.x,0,ride.z);
+  cam.mode=mode;cam.blend=animate&&cam.init?0:1;actionAt=performance.now()+6500;
 }
 function updateCamera(dt,date){
   const shot=director.shot(date);setCamMode(shot.mode);
   const fit=Math.max(1,Math.min(1.4,1.1/camera.aspect));
   const fov=camera.aspect<1?70:54;
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
-  forward.set(Math.cos(ride.h),0,-Math.sin(ride.h));
-  left.set(Math.sin(ride.h),0,Math.cos(ride.h));
-  // Aim down the road instead of directly at the rider. The lower target
-  // keeps the horizon and the rider's waving upper body in the same frame.
+  forward.set(Math.cos(ride.h),0,-Math.sin(ride.h));left.set(Math.sin(ride.h),0,Math.cos(ride.h));
   desiredT.set(ride.x+2.8*forward.x,.55,ride.z+2.8*forward.z);
   if(cam.mode==='aerial'){
     const angle=shot.phase*.28;
     desiredP.set(-140*Math.cos(angle)*fit,115*fit,165*Math.cos(angle)*fit);desiredT.set(0,0,0);
+  }else if(cam.mode==='coast'){
+    desiredP.set(26,3.1,-48);desiredT.set(34,-.6,-66);
   }else{
-    // Keep the rider in a rear three-quarter composition so the road and
-    // scenery ahead remain visible during every close camera shot.
-    if(cam.mode==='follow'){
-      desiredP.copy(desiredT)
-        .addScaledVector(forward,-5.8*fit)
-        .addScaledVector(left,-1.25*fit);
-      desiredP.y+=1.55*fit;
-    }else if(cam.mode==='side'){
-      desiredP.copy(desiredT)
-        .addScaledVector(forward,-5.5*fit)
-        .addScaledVector(left,2.15*fit);
-      desiredP.y+=1.45*fit;
-    }else{
-      const lateral=lerp(-2.4,2.4,smooth(0,1,shot.phase));
-      desiredP.copy(desiredT)
-        .addScaledVector(forward,-5.9*fit)
-        .addScaledVector(left,lateral*fit);
-      desiredP.y+=(1.6+0.12*Math.sin(shot.phase*Math.PI))*fit;
-    }
+    let back=5.8,lateral=-1.25,height=1.55;
+    if(cam.mode==='side'){back=5.5;lateral=2.15;height=1.45;}
+    else if(cam.mode==='orbit'){back=5.9;lateral=2.4*Math.sin(simTime/38);height=1.6;}
+    else if(cam.mode==='chase'){back=7;lateral=0;height=1.35;}
+    else if(cam.mode==='low'){back=6.4;lateral=-1.65;height=.95;}
+    else if(cam.mode==='wide'){back=11;lateral=3.8;height=3.8;}
+    else if(cam.mode==='overlook'){back=20;lateral=-9;height=12;}
+    // Leave room for the full wheel and waving/leaning poses, including 4:3.
+    const riderFit=fit*1.08;
+    desiredP.copy(desiredT).addScaledVector(forward,-back*riderFit).addScaledVector(left,lateral*riderFit);
+    desiredP.y+=height*riderFit;
   }
   if(cam.blend<1&&cam.followBlend){
     const dx=ride.x-cam.lastRider.x,dz=ride.z-cam.lastRider.z;
     cam.fromP.x+=dx;cam.fromP.z+=dz;cam.fromT.x+=dx;cam.fromT.z+=dz;
   }
-  cam.lastRider.set(ride.x,0,ride.z);
-  cam.blend=Math.min(1,cam.blend+dt/8);
+  cam.lastRider.set(ride.x,0,ride.z);cam.blend=Math.min(1,cam.blend+dt/8);
   const t=cam.blend*cam.blend*(3-2*cam.blend);
   if(cam.blend<1){camera.position.lerpVectors(cam.fromP,desiredP,t);cam.focus.lerpVectors(cam.fromT,desiredT,t);}
   else{camera.position.copy(desiredP);cam.focus.copy(desiredT);}
-  camera.position.y=Math.max(camera.position.y,groundY(camera.position.x,camera.position.z)+1.6);
+  camera.position.y=Math.max(camera.position.y,groundY(camera.position.x,camera.position.z)+(cam.mode==='low'?1.1:1.6));
   camera.lookAt(cam.focus);camera.updateMatrixWorld();cam.init=true;
 }
+
 function stabilizeSceneDepth(){
   // Render the terrain first, then water and road. Water does not write a
   // competing depth value, so the shoreline cannot alternate between meshes.
@@ -104,20 +110,24 @@ function stabilizeSceneDepth(){
   ocean.material.needsUpdate=true;
 }
 function showGreeting(date,now){
-  const slot=director.period(date);
-  if(greetingSlot&&slot!==greetingSlot){greetingUntil=0;greetingAt=-Infinity;greetingSlot='';}
-  if(!greetingsAllowed||!slot||cam.mode==='aerial'||cam.blend<1||now-greetingAt<12*60*1000)return;
-  if(greetingSlot===slot&&now-greetingAt<16*60*1000)return;
-  greetingEl.textContent=director.greeting(date);greetingUntil=now+10000;greetingAt=now;greetingSlot=slot;
-  pelican.greet(-1);slowUntil=now+4300;
+  const slot=director.period(date)||'daytime';
+  const signature=slot+':'+(weatherState?.condition||'clear');
+  if(greetingSlot&&signature!==greetingSlot){greetingUntil=0;greetingAt=-Infinity;greetingSlot='';}
+  if(!greetingsAllowed||['aerial','coast','overlook'].includes(cam.mode)||cam.blend<1||now-greetingAt<12*60*1000)return;
+  const message=weatherLayer.reminder(date)||director.greeting(date);
+  if(!message)return;
+  greetingEl.textContent=message;greetingUntil=now+14000;greetingAt=now;greetingSlot=signature;
+  pelican.greet(-1);slowUntil=now+3200;
 }
 window.addEventListener('message',event=>{
-  if(event.source!==window.parent||event.data?.type!=='dayan:wallpaper-context'||typeof event.data.greetings!=='boolean')return;
+  if(event.source!==window.parent||event.data?.type!=='dayan:wallpaper-context')return;
+  if(event.data.weather)setWeather(event.data.weather);
+  if(typeof event.data.greetings!=='boolean')return;
   greetingsAllowed=event.data.greetings;
   if(!greetingsAllowed){greetingEl.hidden=true;greetingUntil=0;}
 });
 function positionGreeting(now){
-  if(!greetingsAllowed||now>=greetingUntil||cam.mode==='aerial'){greetingEl.hidden=true;return;}
+  if(!greetingsAllowed||now>=greetingUntil||['aerial','coast','overlook'].includes(cam.mode)){greetingEl.hidden=true;return;}
   pelican.head.getWorldPosition(projected);projected.y+=.25;projected.project(camera);
   if(projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1){greetingEl.hidden=true;return;}
   greetingEl.hidden=false;
@@ -141,7 +151,9 @@ function frame(now){
   if(lastTime&&now-lastTime<32)return;
   const rdt=Math.min(lastTime?(now-lastTime)/1000:1/30,.065);lastTime=now;
   const started=performance.now(),date=nowDate();hour=director.localHour(date);
+  updateAstronomy(date);stepWeather(rdt);
   updateTimeOfDay(hour);
+  applyWeatherLighting();
   ride.timeScale=now<slowUntil?.55:1;
   const dt=rdt*ride.timeScale;simTime+=dt;uTime.value=simTime;
   stepRide(dt,simTime);bike.root.updateMatrixWorld();bike.root.worldToLocal(camLocal.copy(camera.position));
@@ -150,7 +162,7 @@ function frame(now){
   const n=env.night;bike.headlight.intensity=n*60;bike.lensMat.emissiveIntensity=.1+n*8;
   bike.rearLightMat.emissiveIntensity=.3+n*2.2*(.75+.25*Math.sin(simTime*6));
   updateCamera(rdt,date);sky.position.copy(camera.position);
-  const shadowEnabled=cam.mode!=='aerial';
+  const shadowEnabled=!['aerial','coast','overlook'].includes(cam.mode);
   if(sunLight.castShadow!==shadowEnabled){
     sunLight.castShadow=shadowEnabled;
     sunLight.shadow.needsUpdate=true;
@@ -163,8 +175,8 @@ function frame(now){
     ride.z-Math.sin(ride.h)*shadowLead
   );
   sunLight.position.copy(sunLight.target.position).addScaledVector(ld,80);
-  if(now>=actionAt&&cam.mode!=='aerial'){pelican.greet(-1);slowUntil=now+3500;actionAt=Infinity;}
-  showGreeting(date,now);positionGreeting(now);composer.render();frameCount++;
+  if(now>=actionAt&&!['aerial','coast','overlook'].includes(cam.mode)){pelican.greet(-1);slowUntil=now+3500;actionAt=Infinity;}
+  weatherLayer.afterCamera(rdt);showGreeting(date,now);positionGreeting(now);composer.render();frameCount++;
   renderCost=renderCost*.97+(performance.now()-started)*.03;
   if(frameCount%600===0&&renderCost>38)degradeQuality();
   if(!window.__appReady){window.__appReady=true;document.documentElement.dataset.ready='true';document.getElementById('loader').hidden=true;}
@@ -187,11 +199,11 @@ const scheduleIdle=window.requestIdleCallback
   ? callback=>window.requestIdleCallback(callback,{timeout:1500})
   : callback=>window.setTimeout(callback,80);
 scheduleIdle(()=>{if(!contextLost)updateTimeOfDay(director.localHour(nowDate()),true);});
-window.__pelican={THREE,scene,camera,renderer,composer,bloomPass,sunLight,ride,bike,pelican,cam,
-  getState:()=>({hour,night:env.night,mode:cam.mode,frames:frameCount,timeScale:ride.timeScale,greetingsAllowed,qualityTier,renderCost}),
-  setTestDate:date=>{if(new URLSearchParams(location.search).get('test')==='1')dateProvider=()=>new Date(date);},
-  setTestRoute:fraction=>{if(new URLSearchParams(location.search).get('test')==='1')ride.s=Math.max(0,Math.min(1,fraction))*ROAD_LEN;}
+window.__pelican={testWeatherLayer:new URLSearchParams(location.search).get('test')==='1'?weatherLayer:undefined,THREE,scene,camera,renderer,composer,bloomPass,sunLight,ride,bike,pelican,cam,
+  getState:()=>({effects:weatherLayer.stats(),astronomy:astronomySun&&{sun:{...astronomySun},moon:{...astronomyMoon}},hour,night:env.night,mode:cam.mode,frames:frameCount,timeScale:ride.timeScale,greetingsAllowed,qualityTier,renderCost,weather:weatherState}),
+  setTestDate:date=>{if(new URLSearchParams(location.search).get('test')==='1')dateProvider=date===null?()=>new Date():()=>new Date(date);},
+  setTestRoute:fraction=>{if(new URLSearchParams(location.search).get('test')==='1')ride.s=Math.max(0,Math.min(1,fraction))*ROAD_LEN;},
+  setTestWeather:weather=>{if(new URLSearchParams(location.search).get('test')==='1')setWeather(weather);}
 
 };
 resume();
-

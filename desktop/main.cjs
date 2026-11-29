@@ -19,6 +19,7 @@ const { downloadUpdate, mergeUpdateSources, SOURCE_POOL_LIMIT } = require('./upd
 const { networkFetch, downloadTransports } = require('./update-network.cjs');
 const { resolveUpdateMode } = require('./update-mode.cjs');
 const { createUpdateSchedule } = require('./update-schedule.cjs');
+const { createWeatherService } = require('./weather.cjs');
 const { migrateLegacyBackups, hasBackups, matchesRestoredPolicies } = require('./policy-backups.cjs');
 
 const APP_NAME = 'DAYAN桌面';
@@ -41,6 +42,7 @@ let updateInfo = null, updateBusy = false, updateCheckPromise, updateProgress = 
 let updateWindow, automaticUpdateTimer, rendererReady = false, updateDismissed = false, automaticUpdateAttempt = 0;
 let scheduledUpdatePending = false;
 let updateResume, legacyUpdateResume = false, startupRestoring = true, systemLocked = false, deferredUpdateTimer, automaticInstallAttempt = 0;
+let weatherService;
 const dailyUpdateSchedule = createUpdateSchedule({ onCheck: () => {
   automaticUpdateAttempt = 0;
   scheduleAutomaticUpdate(0, true);
@@ -859,6 +861,7 @@ function notify() {
 }
 
 function setupIPC() {
+  ipcMain.handle('dayan:weather-state', event => trusted(event) ? weatherService?.getState() || null : null);
   ipcMain.on('dayan:clock-drag-bounds', (event, rect) => {
     if (mainWindow && event.sender === mainWindow.webContents) clockPositionEditor.update(rect, presentationLayout());
   });
@@ -1247,7 +1250,7 @@ else {
     }
     setupIPC();
     powerMonitor.on('suspend', () => renderDiagnostics.record('system-suspend'));
-    powerMonitor.on('resume', () => { renderDiagnostics.record('system-resume'); dailyUpdateSchedule.tick(); });
+    powerMonitor.on('resume', () => { renderDiagnostics.record('system-resume'); dailyUpdateSchedule.tick(); weatherService?.refresh(); });
     try { systemLocked = powerMonitor.getSystemIdleState(60) === 'locked'; } catch {}
     powerMonitor.on('lock-screen', () => { systemLocked = true; });
     powerMonitor.on('unlock-screen', () => { systemLocked = false; if (updateController.pending) downloadAndInstallUpdate(); });
@@ -1257,6 +1260,10 @@ else {
       if (!result.ok) shortcutError = result.error;
     }
     createWindow(); createTray();
+    weatherService = createWeatherService({ fetch: networkFetch, onUpdate: weather => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dayan:weather-state', weather);
+    }});
+    if (process.env.DAYAN_TEST !== '1') weatherService.start();
     if (desktopHost) wallpaperControls = createWallpaperControls({
       host: desktopHost,
       enabled: () => Boolean(mainWindow && !mainWindow.isDestroyed() && desktopWindowHosted && !securityLocked && presentationRequested && !mainWindow.isMinimized()),
@@ -1298,6 +1305,7 @@ else {
     clearTimeout(automaticUpdateTimer);
     clearTimeout(deferredUpdateTimer);
     dailyUpdateSchedule.stop();
+    weatherService?.stop();
     clearInterval(trayReconcileInterval);
     tray?.destroy();
     tray = null;

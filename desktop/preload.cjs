@@ -36,6 +36,12 @@ contextBridge.exposeInMainWorld('dayan', {
   updateOnline: () => ipcRenderer.invoke('dayan:update-online'),
   updateDismiss: action => ipcRenderer.invoke('dayan:update-dismiss', action),
   updateClose: () => ipcRenderer.send('dayan:update-close'),
+  weatherState: () => ipcRenderer.invoke('dayan:weather-state'),
+  onWeather: callback => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('dayan:weather-state', listener);
+    return () => ipcRenderer.removeListener('dayan:weather-state', listener);
+  },
   settingsSeen: () => ipcRenderer.invoke('dayan:settings-seen'),
   resizeStart: (corner, pointer) => ipcRenderer.send('dayan:resize-start', corner, pointer),
   resizeMove: pointer => ipcRenderer.send('dayan:resize-move', pointer),

@@ -14,7 +14,7 @@ function checkDirector(){
  }
  let previous='',changes=0,last=0;
  for(let s=0;s<=24*3600;s++){
-  const shot=d.shot(new Date(2026,10,22,0,0,s));assert.ok(['follow','side','orbit','aerial'].includes(shot.mode));
+  const shot=d.shot(new Date(2026,10,22,0,0,s));assert.ok(d.shots.some(entry=>entry.mode===shot.mode));
   if(shot.mode!==previous){if(previous){assert.ok(s-last>=180&&s-last<=300);changes++;}last=s;previous=shot.mode;}
  }
  assert.ok(changes>200);
@@ -30,7 +30,7 @@ async function checkIslandWallpaper(browser,output){
  await page.waitForFunction(before=>window.__pelican.ride.dist>before+.2,start);
  const coverage=[];
  const sizes=[[800,600],[1920,1080],[1920,1200],[2560,1080],[3440,1440],[3840,1080],[1080,1920],[360,780]];
- const shots=[['follow','2026-11-22T08:01:00'],['side','2026-11-22T08:05:00'],['orbit','2026-11-22T08:09:00'],['aerial','2026-11-22T08:14:00']];
+ const shots=[['follow','2026-11-22T00:01:00'],['side','2026-11-22T00:05:00'],['orbit','2026-11-22T00:09:00'],['aerial','2026-11-22T00:14:00']];
  for(const [mode,date] of shots){
   await page.evaluate(date=>window.__pelican.setTestDate(date),date);
   await page.waitForFunction(mode=>window.__pelican.cam.mode===mode&&window.__pelican.cam.blend===1,mode,{timeout:45000});

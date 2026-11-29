@@ -2,6 +2,7 @@
   const root=document.getElementById('simple-timers');
   const variants=window.dayanStyles.catalog.map(item=>item.id);
   const backgrounds=window.timerBackgrounds;
+  let weatherState=null;
   const segmentMap=['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'];
   const matrixMap=['01110100011001110101110011000101110','00100011000010000100001000010001110','01110100010000100010001000100011111','11110000010000101110000010000111110','00010001100101010010111110001000010','11111100001000011110000010000111110','01110100001000011110100011000101110','11111000010001000100010000100001000','01110100011000101110100011000101110','01110100011000101111000010000101110'];
   function electronicDigits(text,kind){
@@ -18,6 +19,15 @@
   const pad=n=>String(n).padStart(2,'0');
   const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;
   const refresh=()=>{if(globalThis.lucide)globalThis.lucide.createIcons({attrs:{width:16,height:16}});};
+  const sentWeather=new WeakMap();
+  const sendWeather=(frame,force=false)=>{
+    if(!frame?.contentWindow)return;
+    const greetings=frame.dataset.greetings==='true',previous=sentWeather.get(frame);
+    if(!force&&previous?.weather===weatherState&&previous.greetings===greetings)return;
+    frame.contentWindow.postMessage({type:'dayan:wallpaper-context',greetings,weather:weatherState},'*');
+    sentWeather.set(frame,{weather:weatherState,greetings});
+  };
+  const broadcastWeather=()=>root.querySelectorAll('.wallpaper-media iframe').forEach(sendWeather);
   let presentationLayout=window.dayanPresentationLayout;
   let positionFrame;
   const reportClockBounds=()=>{
@@ -154,7 +164,7 @@
                 frame.addEventListener('loadeddata',()=>{frame.style.opacity='1';},{once:true});
               }else{frame.alt='';frame.draggable=false;frame.addEventListener('load',()=>{frame.style.opacity='1';},{once:true});}
               if(background.companion){
-                frame.addEventListener('load',()=>frame.contentWindow?.postMessage({type:'dayan:wallpaper-context',greetings:frame.dataset.greetings==='true'},'*'));
+                frame.addEventListener('load',()=>sendWeather(frame,true));
               }
               frame.src=background.src;
             }
@@ -167,7 +177,7 @@
               const primary=display?String(display.id)===String(presentationLayout.primaryDisplayId)||(!presentationLayout.primaryDisplayId&&display.bounds.x===presentationLayout.content?.x&&display.bounds.y===presentationLayout.content?.y):true;
               const greetings=primary&&!document.documentElement.classList.contains('presentation-editor');
               frame.dataset.greetings=String(greetings);
-              frame.contentWindow?.postMessage({type:'dayan:wallpaper-context',greetings},'*');
+              sendWeather(frame);
             }
             // Moving even a connected iframe can reload its document. Keep
             // live media in place when only monitor geometry/order changes.
@@ -303,6 +313,8 @@
   root.addEventListener('dayan:display-settings',event=>{displaySettings=event.detail||displaySettings;models.forEach(model=>{model.render();applyClockPosition(model);});});
   root.addEventListener('dayan:checkpoint',save);
   refresh();
+  window.dayan?.onWeather?.(value=>{weatherState=value||null;broadcastWeather();});
+  window.dayan?.weatherState?.().then(value=>{if(value){weatherState=value;broadcastWeather();}}).catch(()=>{});
   let ticker;
   const tick=()=>{
     if(!root.isConnected)return;

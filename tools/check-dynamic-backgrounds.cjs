@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { chromium, _electron } = require(process.env.DAYAN_PLAYWRIGHT_MODULE || 'playwright');
 const { checkBackgroundSwitching } = require('./check-background-switching.cjs');
 const { checkIslandWallpaper } = require('./check-island-wallpaper.cjs');
+const { checkIslandWeather } = require('./check-island-weather.cjs');
 const root = path.resolve(__dirname, '..');
 const packaged = process.argv.includes('--packaged');
 const output = process.env.DAYAN_DYNAMIC_OUTPUT || workspacePaths.output('dynamic-backgrounds');
@@ -173,6 +174,7 @@ let browser, desktop;
     await adapted.close();
   }
   results.push(await checkIslandWallpaper(browser, output));
+  results.push({scene:'island-weather',...await checkIslandWeather(browser,path.join(output,'weather'))});
   await browser.close(); browser = null;
   fs.writeFileSync(path.join(data, 'preferences.json'), JSON.stringify({ settingsGuideVersion: 1, autoStart: false, style: 1 }));
   const env = { ...process.env, DAYAN_TEST: '1', DAYAN_TEST_DATA: data };
@@ -243,9 +245,11 @@ let browser, desktop;
           });
         }
       } else if (item.id === 'pelican-island') {
+        await desktop.evaluate(({BrowserWindow})=>{for(const window of BrowserWindow.getAllWindows())window.webContents.send('dayan:weather-state',{ok:true,condition:'rain',temperatureC:18,cloudCover:90,moonIllumination:70});});
         for (const handle of await active.locator('.wallpaper-media > iframe').elementHandles()) {
           const frame = await handle.contentFrame();
           await frame.waitForSelector('html[data-ready=true]');
+          await frame.waitForFunction(()=>window.__pelican.getState().weather?.condition==='rain');
           await frame.waitForFunction(() => {
             const p=window.__pelican, c=document.querySelector('canvas'), r=c.getBoundingClientRect();
             return p.getState().frames>2 && Math.abs(r.width-innerWidth)<.1 && Math.abs(r.height-innerHeight)<.1 && Math.abs(p.camera.aspect-innerWidth/innerHeight)<.001;
@@ -278,5 +282,5 @@ let browser, desktop;
   assert.deepEqual(errors, []);
   const report = { result: 'passed', packaged, results, selectionChecks, multiDisplayChecks, errors, data };
   fs.writeFileSync(path.join(output, 'validation.json'), JSON.stringify(report, null, 2));
-  console.log(JSON.stringify({ result: report.result, packaged, scenes: results.length, renderedCoverageChecks: results.reduce((sum, result) => sum + result.coverage.length, 0), mediaLayoutChecks: multiDisplayChecks.length, errors, output }, null, 2));
+  console.log(JSON.stringify({ result: report.result, packaged, scenes: results.length, renderedCoverageChecks: results.reduce((sum, result) => sum + (result.coverage || result.cameras || []).length, 0), mediaLayoutChecks: multiDisplayChecks.length, errors, output }, null, 2));
 })().catch(error => { console.error(error.stack); process.exitCode = 1; }).finally(async () => { if (browser) await browser.close(); if (desktop) await desktop.close(); });
