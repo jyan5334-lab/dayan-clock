@@ -56,6 +56,9 @@ html[data-fullscreen="true"] .resize-corner { display:none; }
 #simple-timers.has-background { background-image:none; }
 #simple-timers.has-background::before { z-index:1; }
 #simple-timers.has-original-motion-background::before { display:none; }
+/* Shared media now lives above the style sections. Let the active section
+   remain transparent so an upgrade cannot turn an existing wallpaper black. */
+#simple-timers.has-wallpaper-media > section:not([hidden]) > .timer { background-color:transparent; background-image:none; border-color:transparent; box-shadow:none; }
 /* The native title bar already identifies the app in windowed mode. */
 html:not([data-fullscreen="true"]) #simple-timers .brand { display:none; }
 #simple-timers .almanac { position:relative;z-index:2;display:grid;gap:7px;width:min(100%,560px);margin-top:15px;color:var(--muted);font-size:12px;text-align:center; }

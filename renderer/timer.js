@@ -118,12 +118,21 @@
       const mediaLayout=displayTiles?JSON.stringify({area:presentationLayout.area,displays:[...displayTiles].sort((a,b)=>String(a.id).localeCompare(String(b.id)))}):'';
       const mediaKey=JSON.stringify({layout:mediaLayout,primary:background?.companion?presentationLayout?.primaryDisplayId??presentationLayout?.content:null});
       const owner=section===root.querySelector('section:not([hidden])');
-      if(owner&&(wallpaperState.background!==s.background||wallpaperState.mediaKey!==mediaKey)){
-        const backgroundChanged=wallpaperState.background!==s.background;
+      if(owner){
         root.classList.toggle('has-background',Boolean(background));
         root.classList.toggle('has-original-motion-background',Boolean(background?.originalColors));
         root.classList.toggle('has-wallpaper-media',Boolean(background));
         root.classList.toggle('has-motion-background',background?.kind==='video'||background?.kind==='html');
+        // Apply the same state to the active style on every render. Style
+        // changes keep the shared media alive, so they must also keep the
+        // active panel's contrast and transparent surface rules in sync.
+        app.classList.toggle('has-background',Boolean(background));
+        app.classList.toggle('has-original-motion-background',Boolean(background?.originalColors));
+        app.classList.toggle('has-wallpaper-media',Boolean(background));
+        app.classList.toggle('has-motion-background',background?.kind==='video'||background?.kind==='html');
+      }
+      if(owner&&(wallpaperState.background!==s.background||wallpaperState.mediaKey!==mediaKey)){
+        const backgroundChanged=wallpaperState.background!==s.background;
         app.style.setProperty('--wallpaper','none');
         const media=sharedMedia;
         const transition=sharedTransition;

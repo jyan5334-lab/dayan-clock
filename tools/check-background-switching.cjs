@@ -14,6 +14,13 @@ async function checkBackgroundSwitching(desktop, page, displayScope = 'current')
     await target.waitForFunction(async id => (await window.dayan.load()).widget.privateContent.simpleTimers.every(timer => timer.background === id), item.id);
     if (target === page) {
       await target.waitForFunction(({ src }) => document.querySelector('#simple-timers .wallpaper-media > *')?.getAttribute('src') === src, { src: item.src });
+      const surface = await target.locator('#simple-timers > section:not([hidden]) > .timer').evaluate(node => {
+        const style = getComputedStyle(node);
+        return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage, hasBackground: node.classList.contains('has-background'), hasWallpaperMedia: node.classList.contains('has-wallpaper-media') };
+      });
+      assert.equal(surface.backgroundColor, 'rgba(0, 0, 0, 0)', `Wallpaper surface must stay transparent for ${item.id}`);
+      assert.equal(surface.hasBackground, true, `Active style must inherit wallpaper contrast state for ${item.id}`);
+      assert.equal(surface.hasWallpaperMedia, true, `Active style must inherit wallpaper media state for ${item.id}`);
     }
   }
   async function select(target, item) {
