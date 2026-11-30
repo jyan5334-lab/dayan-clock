@@ -1,8 +1,10 @@
 lucide.createIcons();
 let pointerId = null;
-const send = (event, phase) => window.clockPosition.pointer({ phase, x: event.screenX, y: event.screenY });
+let pointerMode = 'move';
+const send = (event, phase) => window.clockPosition.pointer({ phase, mode: pointerMode, x: event.screenX, y: event.screenY });
 document.body.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || event.target.closest('button')) return;
+  if (event.button !== 0 || event.target.closest('#cancel,#done')) return;
+  pointerMode = event.target.closest('#resize') ? 'resize' : 'move';
   pointerId = event.pointerId;
   document.body.classList.add('dragging');
   document.body.setPointerCapture(pointerId);
@@ -20,4 +22,5 @@ document.body.addEventListener('pointerup', finish);
 document.body.addEventListener('pointercancel', finish);
 document.body.addEventListener('lostpointercapture', finish);
 document.getElementById('done').addEventListener('click', () => window.clockPosition.done());
-document.addEventListener('keydown', event => { if (event.key === 'Escape') window.clockPosition.done(); });
+document.getElementById('cancel').addEventListener('click', () => window.clockPosition.cancel());
+document.addEventListener('keydown', event => { if (event.key === 'Escape') window.clockPosition.cancel(); });

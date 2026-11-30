@@ -13,7 +13,7 @@ async function checkBackgroundSwitching(desktop, page, displayScope = 'current')
     await target.waitForFunction(({ active, id }) => document.querySelector(`${active} [data-background="${id}"]`)?.getAttribute('aria-pressed') === 'true', { active, id: item.id }, { timeout: 5000 });
     await target.waitForFunction(async id => (await window.dayan.load()).widget.privateContent.simpleTimers.every(timer => timer.background === id), item.id);
     if (target === page) {
-      await target.waitForFunction(({ active, src }) => document.querySelector(`${active} .wallpaper-media > *`)?.getAttribute('src') === src, { active, src: item.src });
+      await target.waitForFunction(({ src }) => document.querySelector('#simple-timers .wallpaper-media > *')?.getAttribute('src') === src, { src: item.src });
     }
   }
   async function select(target, item) {
@@ -21,7 +21,11 @@ async function checkBackgroundSwitching(desktop, page, displayScope = 'current')
     try {
       await assertApplied(target, item);
       await assertApplied(target === page ? editor : page, item);
-    } catch (error) { throw new Error(`Background ${item.id} failed from ${target === page ? 'main' : 'editor'}: ${error.message}`); }
+    } catch (error) {
+      const state = await target.evaluate(({ active }) => ({ active: document.querySelector(`${active} [data-variant]`)?.dataset.variant, pressed: [...document.querySelectorAll(`${active} [data-background][aria-pressed="true"]`)].map(node => node.dataset.background) }), { active }).catch(() => ({}));
+      const mainState = await page.evaluate(() => window.dayan.load()).catch(() => null);
+      throw new Error(`Background ${item.id} failed from ${target === page ? 'main' : 'editor'}: ${error.message}; state=${JSON.stringify(state)}; main=${JSON.stringify(mainState?.widget?.privateContent?.simpleTimers?.[0])}`);
+    }
   }
   // Save in the main window first, then return to that exact state from the editor.
   // Previously this was mistaken for an echo of the main window's old save.
@@ -90,7 +94,7 @@ if (require.main === module) {
     await restarted.waitForSelector('html[data-ready=true]');
     assert.deepEqual((await restarted.evaluate(() => window.dayan.load())).widget, saved.widget, 'Background selection must survive restarting the app');
     const selected = saved.widget.privateContent.simpleTimers[0].background;
-    await restarted.waitForFunction(id => document.querySelector('#simple-timers > section:not([hidden]) .wallpaper-media > iframe')?.src.endsWith('?scene=' + id), selected);
+    await restarted.waitForFunction(id => document.querySelector('#simple-timers .wallpaper-media > iframe')?.src.endsWith('?scene=' + id), selected);
     fs.writeFileSync(path.join(data, 'validation.json'), JSON.stringify({ result: 'passed', packaged, checks }, null, 2));
     console.log(JSON.stringify({ result: 'passed', packaged, checks: checks.length, data }));
   })().catch(error => { console.error(error.stack); process.exitCode = 1; }).finally(async () => { if (desktop) await desktop.close(); });

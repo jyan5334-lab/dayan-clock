@@ -171,7 +171,10 @@
           <label class="setting-check"><input id="show-almanac" type="checkbox"><span>显示黄历内容</span></label>
           <label class="setting-check"><input id="show-clock-date" type="checkbox"><span>显示年月日、星期和时间</span></label>
           <label class="setting-check"><input id="drag-clock-position" type="checkbox"><span>允许拖动桌面时间位置</span></label>
-          <p class="settings-hint">开启后桌面会临时接收鼠标操作，拖动时间、日期或黄历可调整位置；关闭后恢复桌面图标点击穿透，位置会自动保存。重启程序后会自动关闭此模式。</p>
+          <p class="settings-hint">开启后可用快捷键或双击时间进入调整模式。进入后可拖动到其他屏幕、调整大小，再点击确定保存或取消回滚；普通桌面点击不会误触调整。</p>
+          <div class="shortcut-entry clock-edit-shortcut-entry"><input id="clock-edit-shortcut" readonly placeholder="点击后按下 Ctrl / Alt 与其他按键" aria-describedby="clock-edit-shortcut-status"><button id="clock-edit-shortcut-clear" class="settings-icon" type="button" title="清空快捷键" aria-label="清空时间位置快捷键"><i data-lucide="eraser"></i></button></div>
+          <button id="clock-edit-shortcut-save" class="policy-secondary" type="button"><i data-lucide="save"></i><span>保存位置调整快捷键</span></button>
+          <p id="clock-edit-shortcut-status" class="lock-notice" role="status"></p>
           <div class="settings-subheading">右上角模式文字</div>
           <label class="setting-check"><input type="checkbox" data-mode-visibility="clock"><span>显示“时钟”</span><small>默认关闭，时钟仍默认进入</small></label>
           <label class="setting-check"><input type="checkbox" data-mode-visibility="watch"><span>显示“秒表”</span></label>

@@ -48,6 +48,10 @@
   const showAlmanac = document.getElementById('show-almanac');
   const showClockDate = document.getElementById('show-clock-date');
   const dragClockPosition = document.getElementById('drag-clock-position');
+  const clockEditShortcut = document.getElementById('clock-edit-shortcut');
+  const clockEditShortcutClear = document.getElementById('clock-edit-shortcut-clear');
+  const clockEditShortcutSave = document.getElementById('clock-edit-shortcut-save');
+  const clockEditShortcutStatus = document.getElementById('clock-edit-shortcut-status');
   const modeVisibility = [...document.querySelectorAll('[data-mode-visibility]')];
   const autoStart = document.getElementById('auto-start');
   const autoStartStatus = document.getElementById('auto-start-status');
@@ -61,7 +65,7 @@
   let displaySettings = { showAlmanac: true, showClockDate: true, modes: { clock: false, watch: true, down: true, up: true } };
   let autoStartEnabled = true;
   let windowLayers = { unlocked: 'top', locked: 'top', displayScope: 'current' };
-  let security = { passwordConfigured: false, locked: false };
+  let security = { passwordConfigured: false, locked: false, clockEditShortcut: 'Control+Alt+F8' };
 
   const fit = () => {
     if (document.documentElement.dataset.fullscreen === 'true') {
@@ -147,7 +151,8 @@
     const modes = value?.modes && typeof value.modes === 'object' ? value.modes : {};
     const position = value?.clockPosition && typeof value.clockPosition === 'object' ? value.clockPosition : {};
     const bounded = item => Number.isFinite(item) ? Math.max(-1, Math.min(1, item)) : 0;
-    return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
+    const scale = Number.isFinite(value?.clockScale) ? Math.max(.7, Math.min(1.6, value.clockScale)) : 1;
+    return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: value?.clockDisplayId ?? null, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
   };
   const selectSettingsTab = name => {
     const selected = settingsTabs.some(tab => tab.dataset.settingsTab === name) ? name : 'policy';
@@ -160,6 +165,8 @@
     showAlmanac.checked = displaySettings.showAlmanac;
     showClockDate.checked = displaySettings.showClockDate;
     dragClockPosition.checked = displaySettings.dragClock;
+    clockEditShortcut.value = security.clockEditShortcut || 'Control+Alt+F8';
+    clockEditShortcutStatus.textContent = security.clockShortcutError || '全屏时使用此快捷键进入位置和大小调整。';
     modeVisibility.forEach(input => { input.checked = displaySettings.modes[input.dataset.modeVisibility] !== false; });
     document.getElementById('simple-timers').dispatchEvent(new CustomEvent('dayan:display-settings', { detail: displaySettings }));
   };
@@ -274,6 +281,10 @@
   document.addEventListener('contextmenu', event => { if (security.locked) event.preventDefault(); });
   const syncSecurity = state => {
     security = { ...state, passwordConfigured: Boolean(state.passwordConfigured), locked: Boolean(state.locked) };
+    if (clockEditShortcut) {
+      clockEditShortcut.value = security.clockEditShortcut || 'Control+Alt+F8';
+      clockEditShortcutStatus.textContent = security.clockShortcutError || '全屏时使用此快捷键进入位置和大小调整。';
+    }
     if (!securityQuestion.options.length && state.recoveryQuestions) for (const question of state.recoveryQuestions) securityQuestion.add(new Option(question.label, question.id));
     document.documentElement.classList.toggle('locked', security.locked);
     lockScreen.hidden = !security.locked;
@@ -380,6 +391,29 @@
       return;
     }
     syncDisplaySettings(); save();
+  });
+  const shortcutValue = event => {
+    const parts = [];
+    if (event.ctrlKey) parts.push('Control');
+    if (event.altKey) parts.push('Alt');
+    if (event.shiftKey) parts.push('Shift');
+    const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    if (!['Control', 'Alt', 'Shift', 'Meta'].includes(key)) parts.push(key === ' ' ? 'Space' : key);
+    return parts.join('+');
+  };
+  clockEditShortcut.addEventListener('keydown', event => {
+    event.preventDefault();
+    if (event.key === 'Backspace' || event.key === 'Delete') { clockEditShortcut.value = ''; return; }
+    const value = shortcutValue(event);
+    if (value) { clockEditShortcut.value = value; clockEditShortcutStatus.textContent = '已录入，点击保存后生效。'; }
+  });
+  clockEditShortcutClear.addEventListener('click', () => { clockEditShortcut.value = 'Control+Alt+F8'; clockEditShortcutStatus.textContent = '已恢复默认快捷键，点击保存后生效。'; });
+  clockEditShortcutSave.addEventListener('click', async () => {
+    clockEditShortcutSave.disabled = true;
+    const result = await bridge.setClockEditShortcut(clockEditShortcut.value);
+    clockEditShortcutSave.disabled = false;
+    clockEditShortcutStatus.textContent = result?.ok ? `已保存：${result.shortcut || '未设置'}` : (result?.error || '快捷键保存失败');
+    if (result?.ok) security = { ...security, clockEditShortcut: result.shortcut || '' };
   });
   modeVisibility.forEach(input => input.addEventListener('change', () => { displaySettings = { ...displaySettings, modes: { ...displaySettings.modes, [input.dataset.modeVisibility]: input.checked } }; syncDisplaySettings(); save(); }));
   windowLayerInputs.forEach(input => input.addEventListener('change', () => {

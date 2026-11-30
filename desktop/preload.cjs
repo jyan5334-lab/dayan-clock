@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('dayan', {
   resizeMove: pointer => ipcRenderer.send('dayan:resize-move', pointer),
   resizeEnd: () => ipcRenderer.send('dayan:resize-end'),
   setClockDragMode: enabled => ipcRenderer.invoke('dayan:clock-drag-mode', enabled === true),
+  startClockEdit: () => ipcRenderer.invoke('dayan:start-clock-edit'),
+  setClockEditShortcut: value => ipcRenderer.invoke('dayan:clock-edit-shortcut', value),
   reportClockDragBounds: rect => ipcRenderer.send('dayan:clock-drag-bounds', rect),
   onWindowState: callback => {
     const listener = (_event, state) => callback(state);

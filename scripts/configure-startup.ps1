@@ -30,9 +30,9 @@ try {
     $definition.Settings.MultipleInstances = 2
     $trigger = $definition.Triggers.Create(9)
     $trigger.UserId = $identity.User.Value
-    # Explorer needs a short head start at sign-in so its desktop icon layer
-    # exists before DAYAN reparents the wallpaper window into it.
-    $trigger.Delay = 'PT10S'
+    # Start immediately; the application still retries desktop-host attachment
+    # until Explorer's icon layer is available.
+    $trigger.Delay = 'PT0S'
     $trigger.Enabled = $true
     $command = $definition.Actions.Create(0)
     $command.Path = $Executable

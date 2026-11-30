@@ -14,6 +14,13 @@
     return `<span class="literal">${text}</span><span class="glyphs" aria-hidden="true">${glyphs}</span>`;
   }
   const models=[];let sharedState;
+  let wallpaperState={background:null,mediaKey:null};
+  const wallpaperLayer=document.createElement('div');
+  wallpaperLayer.className='wallpaper-layer';
+  wallpaperLayer.innerHTML='<div class="wallpaper-transition" aria-hidden="true"></div><div class="wallpaper-media" aria-hidden="true"></div>';
+  root.prepend(wallpaperLayer);
+  const sharedMedia=wallpaperLayer.querySelector('.wallpaper-media');
+  const sharedTransition=wallpaperLayer.querySelector('.wallpaper-transition');
   let lastSave='';
   let displaySettings=window.dayanDisplaySettings||{showAlmanac:true,showClockDate:true,modes:{clock:false,watch:true,down:true,up:true}};
   const pad=n=>String(n).padStart(2,'0');
@@ -27,11 +34,11 @@
     frame.contentWindow.postMessage({type:'dayan:wallpaper-context',greetings,weather:weatherState},'*');
     sentWeather.set(frame,{weather:weatherState,greetings});
   };
-  const broadcastWeather=()=>root.querySelectorAll('.wallpaper-media iframe').forEach(sendWeather);
+  const broadcastWeather=()=>sharedMedia.querySelectorAll('iframe').forEach(sendWeather);
   let presentationLayout=window.dayanPresentationLayout;
   let positionFrame;
   const reportClockBounds=()=>{
-    if(positionFrame||document.documentElement.dataset.desktopHosted!=='true'||!displaySettings.dragClock||!displaySettings.showClockDate)return;
+    if(positionFrame||document.documentElement.dataset.desktopHosted!=='true'||!displaySettings.clockEditActive||!displaySettings.showClockDate)return;
     positionFrame=requestAnimationFrame(()=>{
       positionFrame=null;
       const section=root.querySelector('section:not([hidden])');
@@ -59,11 +66,16 @@
   };
   const applyClockPosition=model=>{
     const position=displaySettings.clockPosition||{x:0,y:0};
-    const width=presentationLayout?.content?.width||innerWidth,height=presentationLayout?.content?.height||innerHeight;
+    const content=presentationLayout?.content;
+    const displays=presentationLayout?.displays||[];
+    const targetDisplay=displays.find(display=>String(display.id)===String(displaySettings.clockDisplayId||presentationLayout?.clockDisplayId));
+    const target=targetDisplay?.bounds||presentationLayout?.clockBounds||content;
+    const width=target?.width||innerWidth,height=target?.height||innerHeight;
     const active=Boolean(presentationLayout?.content);
-    const dx=active?position.x*width:0,dy=active?position.y*height:0;
+    const dx=active&&target&&content?target.x+target.width/2-(content.x+content.width/2)+position.x*width:0;
+    const dy=active&&target&&content?target.y+target.height/2-(content.y+content.height/2)+position.y*height:0;
     const elements=[...model.app.querySelectorAll('.readout,.date,.artwork,.ring,.marker,.almanac')].filter(element=>!element.closest('.artwork .readout'));
-    elements.forEach(element=>{element.style.translate=`${dx}px ${dy}px`;});
+    elements.forEach(element=>{element.style.translate=`${dx}px ${dy}px`;element.style.scale=String(displaySettings.clockScale||1);});
     reportClockBounds();
   };
   syncPresentationLayout(window.dayanPresentationLayout);
@@ -78,20 +90,19 @@
     const state={version:2,simpleTimers};lastSave=JSON.stringify(state);
     window.openai?.setWidgetState?.({modelContent:{样式:window.dayanStyles.catalog.map(item=>item.name),功能:'正计时、倒计时、秒表、年月日时钟',背景:backgrounds.map(b=>b.label)},privateContent:state})?.catch(()=>{});
   }
-  Array.from(root.children).forEach((section,i)=>{
+  [...root.querySelectorAll('section[data-variant]')].forEach((section,i)=>{
     const s=sharedState||(sharedState={mode:'up',clock:true,background:backgrounds[1]?.id||'original',target:300000,elapsed:0,running:false,anchor:0});
     const ring=variants[i]==='orbit'?'<svg class="ring" viewBox="0 0 240 240" aria-label="时间进度" role="img"><circle class="ticks" cx="120" cy="120" r="117"/><circle class="track" cx="120" cy="120" r="110"/><circle class="inner-track" cx="120" cy="120" r="98"/><circle class="arc" cx="120" cy="120" r="110"/></svg><span class="marker" aria-hidden="true"></span>':'';
     const backgroundMarkup=backgrounds.map((b,index)=>`${index===0||b.group!==backgrounds[index-1].group?`<div class="background-group-heading">${b.group||'内置背景'}</div>`:''}<button type="button" class="background-choice cursor-interaction" data-background="${b.id}" aria-label="${b.label}" aria-pressed="false"><img src="${b.thumb||b.src}" alt="" loading="lazy"><span>${b.label}</span></button>`).join('');
     section.innerHTML=`<div class="timer ${variants[i]}" aria-label="${section.dataset.variant}"><header><div class="brand">${icon('timer')}<span>计时器</span></div><div class="modes" role="group" aria-label="显示模式"><button class="cursor-interaction" type="button" data-mode="up"><span class="mode-label">正计时</span></button><button class="cursor-interaction" type="button" data-mode="down"><span class="mode-label">倒计时</span></button><button class="cursor-interaction" type="button" data-mode="watch"><span class="mode-label">秒表</span></button><button class="cursor-interaction" type="button" data-mode="clock"><span class="mode-label">时钟</span></button></div></header><div class="display">${ring}<div class="readout" role="timer" aria-label="时间"><span class="digits">00:00</span><span class="fraction" hidden>.00</span></div><time class="date" hidden></time><span class="status" aria-live="polite">准备就绪</span></div><div class="settings"><label hidden><input type="number" class="minutes" min="0" max="5999" step="1" value="5" aria-label="分钟"> 分</label><label hidden><input type="number" class="seconds" min="0" max="59" step="1" value="0" aria-label="秒"> 秒</label></div><div class="actions"><button type="button" class="action primary cursor-interaction" data-action="toggle">${icon('play')}<span>开始</span></button><button type="button" class="action reset cursor-interaction" data-action="reset" aria-label="重置" data-tooltip="重置">${icon('rotate-ccw')}</button></div><div class="error" role="alert"></div><div class="background-tools"><button type="button" class="background-toggle cursor-interaction" data-background-toggle aria-label="选择背景" data-tooltip="选择背景" aria-expanded="false">${icon('image')}</button></div><div class="background-picker" id="background-picker-${i}" role="dialog" aria-label="背景选择" hidden><div class="picker-heading"><span>背景</span><button type="button" class="picker-close cursor-interaction" data-background-close aria-label="关闭背景选择">${icon('x')}</button></div><div class="background-grid">${backgroundMarkup}</div><button type="button" class="original-background cursor-interaction" data-background="original" aria-pressed="false">${icon('rotate-ccw')}<span>原始背景</span></button></div></div>`;
     const app=section.querySelector('.timer'),q=sel=>app.querySelector(sel);
-    app.insertAdjacentHTML('afterbegin','<div class="wallpaper-transition" aria-hidden="true"></div><div class="wallpaper-media" aria-hidden="true"></div>');
     q('.date').insertAdjacentHTML('afterend','<div class="almanac" hidden aria-label="今日黄历"><div class="almanac-main"><span class="almanac-lunar"></span><span class="almanac-day"></span></div><div class="almanac-note"></div><div class="almanac-row"><span class="almanac-label good">宜</span><span data-almanac-yi></span></div><div class="almanac-row"><span class="almanac-label avoid">忌</span><span data-almanac-ji></span></div></div>');
     q('.brand span').textContent='DAYAN桌面';
     q('.almanac').insertAdjacentHTML('afterend',`<button type="button" class="unlock-launch" aria-label="点击解锁">${icon('lock-keyhole')}<span>点击解锁</span></button>`);
     q('.unlock-launch').addEventListener('click',()=>root.dispatchEvent(new Event('dayan:show-unlock')));
     ['clock','watch','down','up'].forEach(mode=>q('.modes').append(q(`[data-mode="${mode}"]`)));
     const artwork=window.dayanStyles.attach(app,variants[i]);
-    let lastDisplay='',lastAction='',lastStatus='',lastBackground=null,lastMediaKey=null;
+    let lastDisplay='',lastAction='',lastStatus='';
     function closeBackgrounds(){q('.background-picker').hidden=true;q('.background-toggle').setAttribute('aria-expanded','false');}
     function releaseMediaNode(node){
       if(node instanceof HTMLVideoElement){node.pause();node.removeAttribute('src');node.load();}
@@ -102,21 +113,23 @@
     function render() {
       const now=new Date();if(!s.running&&document.activeElement!==q('.minutes')&&document.activeElement!==q('.seconds')){q('.minutes').value=Math.floor(s.target/60000);q('.seconds').value=Math.floor(s.target/1000)%60;}
       const background=backgrounds.find(b=>b.id===s.background);
-      document.documentElement.dataset.clockDrag=String(displaySettings.dragClock===true);
+      document.documentElement.dataset.clockDrag=String(displaySettings.clockEditActive===true);
       const displayTiles=background&&presentationLayout?.scope==='all'&&presentationLayout.displays?.length?presentationLayout.displays:null;
       const mediaLayout=displayTiles?JSON.stringify({area:presentationLayout.area,displays:[...displayTiles].sort((a,b)=>String(a.id).localeCompare(String(b.id)))}):'';
-      const mediaKey=JSON.stringify({visible:!section.hidden,layout:mediaLayout,primary:background?.companion?presentationLayout?.primaryDisplayId??presentationLayout?.content:null});
-      if(lastBackground!==s.background||lastMediaKey!==mediaKey){
-        app.classList.toggle('has-background',Boolean(background));
-        app.classList.toggle('has-original-motion-background',Boolean(background?.originalColors));
-        app.classList.toggle('has-wallpaper-media',Boolean(background));
-        app.classList.toggle('has-motion-background',background?.kind==='video'||background?.kind==='html');
+      const mediaKey=JSON.stringify({layout:mediaLayout,primary:background?.companion?presentationLayout?.primaryDisplayId??presentationLayout?.content:null});
+      const owner=section===root.querySelector('section:not([hidden])');
+      if(owner&&(wallpaperState.background!==s.background||wallpaperState.mediaKey!==mediaKey)){
+        const backgroundChanged=wallpaperState.background!==s.background;
+        root.classList.toggle('has-background',Boolean(background));
+        root.classList.toggle('has-original-motion-background',Boolean(background?.originalColors));
+        root.classList.toggle('has-wallpaper-media',Boolean(background));
+        root.classList.toggle('has-motion-background',background?.kind==='video'||background?.kind==='html');
         app.style.setProperty('--wallpaper','none');
-        const media=q('.wallpaper-media');
-        const transition=q('.wallpaper-transition');
+        const media=sharedMedia;
+        const transition=sharedTransition;
         const preserveTransition=background?.kind==='html';
-        if(section.hidden||!background||!preserveTransition){clearMedia(media);clearMedia(transition);}
-        else if(lastBackground!==s.background){
+        if(backgroundChanged&&(!background||!preserveTransition)){clearMedia(media);clearMedia(transition);}
+        else if(backgroundChanged){
           clearMedia(transition);
           [...media.children].forEach(frame=>transition.append(frame));
         }
@@ -188,8 +201,7 @@
           }
         }
         app.querySelectorAll('[data-background]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.background===s.background)));
-        lastBackground=s.background;
-        lastMediaKey=mediaKey;
+        wallpaperState={background:s.background,mediaKey};
       }
       let total=current(s);
       if(s.running&&s.mode==='down'&&total>=s.target) {s.elapsed=s.target;s.running=false;total=s.target;save();}
@@ -269,27 +281,10 @@
       }
       render();save();
     });
-    let dragPointer=null;
-    app.addEventListener('pointerdown',event=>{
-      if(!displaySettings.dragClock||!displaySettings.showClockDate||document.documentElement.classList.contains('locked')||document.documentElement.dataset.fullscreen!=='true'||event.button!==0)return;
-      const target=event.target.closest('.readout,.date,.artwork,.ring,.marker,.almanac');
-      if(!target||target.closest('.artwork .readout'))return;
-      dragPointer={id:event.pointerId,x:event.clientX,y:event.clientY,position:{...(displaySettings.clockPosition||{x:0,y:0})}};
-      target.setPointerCapture(event.pointerId);event.preventDefault();
+    app.addEventListener('dblclick',event=>{
+      if(!displaySettings.dragClock||document.documentElement.classList.contains('locked'))return;
+      if(event.target.closest('.readout,.date,.artwork,.ring,.marker,.almanac')) window.dayan?.startClockEdit?.();
     });
-    app.addEventListener('pointermove',event=>{
-      if(!dragPointer||event.pointerId!==dragPointer.id)return;
-      const width=presentationLayout?.content?.width||innerWidth,height=presentationLayout?.content?.height||innerHeight;
-      const bounded=value=>Math.max(-1,Math.min(1,value));
-      displaySettings={...displaySettings,clockPosition:{x:bounded(dragPointer.position.x+(event.clientX-dragPointer.x)/width),y:bounded(dragPointer.position.y+(event.clientY-dragPointer.y)/height)}};
-      window.dayanDisplaySettings=displaySettings;models.forEach(applyClockPosition);
-    });
-    const finishClockDrag=event=>{
-      if(!dragPointer||event.pointerId!==dragPointer.id)return;
-      dragPointer=null;
-      window.dispatchEvent(new CustomEvent('dayan:clock-position',{detail:displaySettings.clockPosition}));
-    };
-    app.addEventListener('pointerup',finishClockDrag);app.addEventListener('pointercancel',finishClockDrag);
     app.addEventListener('keydown',event=>{if(event.key==='Escape'&&!q('.background-picker').hidden){closeBackgrounds();q('.background-toggle').focus();}});
     app.addEventListener('click',event=>{if(!event.target.closest('.background-picker,.background-tools'))closeBackgrounds();});
     app.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{

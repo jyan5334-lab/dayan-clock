@@ -32,7 +32,8 @@ if (updateMode.test) app.setPath('userData', process.env.DAYAN_TEST_DATA);
 const PASSWORD_ITERATIONS = 210000;
 const UPDATE_REPOSITORY_API = 'https://api.github.com/repos/jyan5334-lab/dayan-clock/releases/latest';
 const UPDATE_PUBLIC_MANIFEST = 'https://github.com/jyan5334-lab/dayan-clock/releases/latest/download/update.json';
-const DEFAULT_DISPLAY_SETTINGS = Object.freeze({ showAlmanac: true, showClockDate: true, modes: Object.freeze({ clock: false, watch: true, down: true, up: true }) });
+const DEFAULT_CLOCK_EDIT_SHORTCUT = 'Control+Alt+F8';
+const DEFAULT_DISPLAY_SETTINGS = Object.freeze({ showAlmanac: true, showClockDate: true, dragClock: false, clockEditActive: false, clockScale: 1, clockDisplayId: null, clockPosition: Object.freeze({ x: 0, y: 0 }), modes: Object.freeze({ clock: false, watch: true, down: true, up: true }) });
 let mainWindow, tray, trayMenu, state = {}, resizeSession, saveTimer, securityLocked = false, quitting = false, openedAtLogin = false, trayActionBusy = false, desktopReconcileTimer, trayReconcileInterval;
 let windowedBounds, presentationRequested = false, restoringBounds = false, restoreBoundsTimer, desktopWindowHosted = false;
 let presentationDisplayId;
@@ -50,19 +51,17 @@ const dailyUpdateSchedule = createUpdateSchedule({ onCheck: () => {
 let keyboardGuard, lockStarting = false, unlockInputEnabled = false;
 let fullscreenBeforeLock = false;
 let configuredAutoStart;
+let clockEditSession = null;
 const presentationEditor = createPresentationEditor();
 const clockPositionEditor = createClockPositionEditor({
-  active: () => Boolean(desktopWindowHosted && isPresentationFullscreen() && !securityLocked && !quitting && state.displaySettings?.dragClock && state.displaySettings?.showClockDate !== false),
-  readPosition: () => ({ ...normalizeDisplaySettings(state.displaySettings).clockPosition }),
-  onPosition: position => {
-    state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), clockPosition: position };
-    broadcastPreferences();
-    scheduleSave();
-  },
-  onDone: () => stopClockDrag()
+  active: () => Boolean(desktopWindowHosted && isPresentationFullscreen() && !securityLocked && !quitting && state.displaySettings?.clockEditActive && state.displaySettings?.dragClock && state.displaySettings?.showClockDate !== false),
+  readPosition: () => normalizeDisplaySettings(state.displaySettings),
+  onPointer: pointer => updateClockEdit(pointer),
+  onDone: () => finishClockEdit(true),
+  onCancel: () => finishClockEdit(false)
 });
 let recoveryGrant = null, recoveryEditing = false;
-let lockDesktop, shortcutError = '';
+let lockDesktop, shortcutError = '', clockShortcutError = '';
 const stateFile = () => path.join(app.getPath('userData'), 'preferences.json');
 const updateController = createUpdateController({
   download: async update => {
@@ -107,7 +106,9 @@ function normalizeDisplaySettings(value) {
   const modes = value?.modes && typeof value.modes === 'object' ? value.modes : {};
   const position = value?.clockPosition && typeof value.clockPosition === 'object' ? value.clockPosition : {};
   const bounded = item => Number.isFinite(item) ? Math.max(-1, Math.min(1, item)) : 0;
-  return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
+  const scale = Number.isFinite(value?.clockScale) ? Math.max(.7, Math.min(1.6, value.clockScale)) : 1;
+  const displayId = value?.clockDisplayId === null || value?.clockDisplayId === undefined || value?.clockDisplayId === '' ? null : value.clockDisplayId;
+  return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: displayId, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
 }
 
 function normalizeWindowLayers(value) {
@@ -515,8 +516,8 @@ function readState() {
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) state = saved;
   } catch {}
   state.displaySettings = normalizeDisplaySettings(state.displaySettings || DEFAULT_DISPLAY_SETTINGS);
-  if (state.displaySettings.dragClock) {
-    state.displaySettings.dragClock = false;
+  if (state.displaySettings.clockEditActive) {
+    state.displaySettings.clockEditActive = false;
     scheduleSave();
   }
   state.windowLayers = normalizeWindowLayers(state.windowLayers);
@@ -528,7 +529,8 @@ function flushState() {
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
     const temporary = stateFile() + '.tmp';
-    fs.writeFileSync(temporary, JSON.stringify(state));
+    const persisted = { ...state, displaySettings: { ...normalizeDisplaySettings(state.displaySettings), clockEditActive: false } };
+    fs.writeFileSync(temporary, JSON.stringify(persisted));
     fs.renameSync(temporary, stateFile());
     return true;
   } catch (error) { console.error('Unable to save preferences:', error.message); return false; }
@@ -540,14 +542,71 @@ function broadcastPreferences(sender) {
   clockPositionEditor.sync();
   for (const win of [mainWindow, presentationEditor.window]) if (win && !win.isDestroyed() && win.webContents !== sender) win.webContents.send('dayan:preferences', { widget: state.widget, style: state.style, displaySettings: state.displaySettings, windowLayers: state.windowLayers, autoStart: state.autoStart });
 }
-function stopClockDrag() {
-  if (state.displaySettings?.dragClock) {
-    state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), dragClock: false };
-    broadcastPreferences();
-    flushState();
-  }
-  clockPositionEditor.close();
+function clockDisplayForLayout(layout = presentationLayout()) {
+  const displays = screen.getAllDisplays();
+  const requested = layout.scope === 'all' ? state.displaySettings?.clockDisplayId : layout.content?.id;
+  return displays.find(display => String(display.id) === String(requested)) || displays.find(display => String(display.id) === String(layout.primaryDisplayId)) || screen.getPrimaryDisplay();
 }
+function clockEditSnapshot() {
+  const settings = normalizeDisplaySettings(state.displaySettings);
+  return { clockPosition: { ...settings.clockPosition }, clockScale: settings.clockScale, clockDisplayId: settings.clockDisplayId };
+}
+function startClockEdit() {
+  if (!mainWindow || mainWindow.isDestroyed() || securityLocked || quitting || !isPresentationFullscreen() || !desktopWindowHosted || !state.displaySettings?.dragClock || state.displaySettings?.showClockDate === false) return false;
+  if (!clockEditSession) {
+    const original = clockEditSnapshot();
+    const layout = presentationLayout();
+    const display = clockDisplayForLayout(layout);
+    if (layout.scope !== 'all' || !original.clockDisplayId) original.clockDisplayId = display.id;
+    clockEditSession = { original, current: { ...original, clockPosition: { ...original.clockPosition } } };
+  }
+  state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), ...clockEditSession.current, clockEditActive: true };
+  broadcastPreferences();
+  clockPositionEditor.sync();
+  notify();
+  return true;
+}
+function updateClockEdit(pointer) {
+  if (!clockEditSession || !pointer || !Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) return;
+  if (pointer.phase === 'start') {
+    clockEditSession.pointerStart = { ...clockEditSession.current, clockPosition: { ...clockEditSession.current.clockPosition } };
+    return;
+  }
+  if (pointer.phase === 'cancel') { clockEditSession.pointerStart = null; return; }
+  const initial = clockEditSession.pointerStart || clockEditSession.current;
+  const layout = presentationLayout();
+  const initialDisplay = screen.getAllDisplays().find(display => String(display.id) === String(initial.clockDisplayId)) || clockDisplayForLayout(layout);
+  const initialBounds = initialDisplay.bounds;
+  const deltaX = pointer.x - pointer.startX;
+  const deltaY = pointer.y - pointer.startY;
+  const next = { ...initial, clockPosition: { ...initial.clockPosition } };
+  if (pointer.mode === 'resize') {
+    const base = Math.max(240, Number(pointer.startWidth) || 640);
+    next.clockScale = Math.max(.7, Math.min(1.6, initial.clockScale * (1 + (deltaX + deltaY) / (base * 2))));
+  } else {
+    const center = { x: initialBounds.x + initialBounds.width / 2 + deltaX + initial.clockPosition.x * initialBounds.width, y: initialBounds.y + initialBounds.height / 2 + deltaY + initial.clockPosition.y * initialBounds.height };
+    const target = screen.getDisplayNearestPoint(center);
+    const bounds = target.bounds;
+    next.clockDisplayId = target.id;
+    next.clockPosition = { x: Math.max(-1, Math.min(1, (center.x - (bounds.x + bounds.width / 2)) / bounds.width)), y: Math.max(-1, Math.min(1, (center.y - (bounds.y + bounds.height / 2)) / bounds.height)) };
+  }
+  clockEditSession.current = next;
+  state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), ...next, clockEditActive: true };
+  broadcastPreferences();
+  if (pointer.phase === 'end') clockEditSession.pointerStart = null;
+}
+function finishClockEdit(commit) {
+  if (!clockEditSession) { clockPositionEditor.close(); return; }
+  const session = clockEditSession;
+  clockEditSession = null;
+  const next = commit ? session.current : session.original;
+  state.displaySettings = { ...normalizeDisplaySettings(state.displaySettings), ...next, clockEditActive: false };
+  clockPositionEditor.close();
+  broadcastPreferences();
+  if (commit) flushState(); else scheduleSave();
+  notify();
+}
+function stopClockDrag() { finishClockEdit(false); }
 function passwordRecord() {
   const security = state.security;
   return security && typeof security.salt === 'string' && typeof security.hash === 'string' ? security : null;
@@ -563,7 +622,7 @@ function verifyPassword(password) {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 function securitySnapshot() {
-  return { locked: securityLocked, passwordConfigured: Boolean(passwordRecord()), recoveryConfigured: recovery.valid(state.security?.recovery), recoveryQuestionId: state.security?.recovery?.question || '', recoveryQuestion: recovery.QUESTIONS.find(item => item.id === state.security?.recovery?.question)?.label || '', recoveryQuestions: recovery.QUESTIONS, lockShortcut: state.lockShortcut || '', shortcutError, keyboardGuardActive: process.platform === 'win32' ? Boolean(keyboardGuard?.isActive()) : null };
+  return { locked: securityLocked, passwordConfigured: Boolean(passwordRecord()), recoveryConfigured: recovery.valid(state.security?.recovery), recoveryQuestionId: state.security?.recovery?.question || '', recoveryQuestion: recovery.QUESTIONS.find(item => item.id === state.security?.recovery?.question)?.label || '', recoveryQuestions: recovery.QUESTIONS, lockShortcut: state.lockShortcut || '', shortcutError, clockEditShortcut: state.clockEditShortcut || DEFAULT_CLOCK_EDIT_SHORTCUT, clockShortcutError, keyboardGuardActive: process.platform === 'win32' ? Boolean(keyboardGuard?.isActive()) : null };
 }
 function configureLockShortcut(value) {
   if (typeof value !== 'string' || value.length > 60) return { ok: false, error: '快捷键无效' };
@@ -584,6 +643,27 @@ function configureLockShortcut(value) {
   if (previous && previous !== next && globalShortcut.isRegistered(previous)) globalShortcut.unregister(previous);
   state.lockShortcut = next;
   shortcutError = '';
+  return { ok: true, shortcut: next };
+}
+function validShortcut(value) {
+  if (typeof value !== 'string' || value.length > 60) return false;
+  const parts = value.split('+'), key = parts.pop();
+  return !value || (/^(?:[A-Z0-9]|F(?:[1-9]|1\d|2[0-4]))$/.test(key) && parts.length && parts.every(mod => ['Control', 'Alt', 'Shift'].includes(mod)) && new Set(parts).size === parts.length && parts.some(mod => ['Control', 'Alt'].includes(mod)));
+}
+function configureClockEditShortcut(value) {
+  if (!value || !validShortcut(value)) return { ok: false, error: '时间位置快捷键不能为空，请使用 Ctrl 或 Alt 搭配字母、数字或功能键' };
+  const parts = value.split('+'), key = parts.pop();
+  const next = value ? [...['Control', 'Alt', 'Shift'].filter(mod => parts.includes(mod)), key].join('+') : '';
+  const previous = state.clockEditShortcut || '';
+  if (next && next !== previous && globalShortcut.isRegistered(next)) return { ok: false, error: '该快捷键已被系统或其他程序占用，请更换组合' };
+  if (next && !(next === previous && globalShortcut.isRegistered(next))) {
+    try {
+      if (!globalShortcut.register(next, () => startClockEdit())) return { ok: false, error: '该快捷键已被系统或其他程序占用，请更换组合' };
+    } catch { return { ok: false, error: '该快捷键无法注册，请更换组合' }; }
+  }
+  if (previous && previous !== next && globalShortcut.isRegistered(previous)) globalShortcut.unregister(previous);
+  state.clockEditShortcut = next;
+  clockShortcutError = '';
   return { ok: true, shortcut: next };
 }
 function isPresentationFullscreen() {
@@ -748,12 +828,16 @@ function presentationLayout() {
   const layers = normalizeWindowLayers(state.windowLayers);
   const area = presentationArea();
   const contentDisplay = layers.displayScope === 'all' ? screen.getPrimaryDisplay() : presentationDisplay();
+  const requested = layers.displayScope === 'all' ? state.displaySettings?.clockDisplayId : contentDisplay.id;
+  const clockDisplay = screen.getAllDisplays().find(display => String(display.id) === String(requested)) || contentDisplay;
   return {
     scope: layers.displayScope,
     area: { ...area.bounds },
     content: { ...contentDisplay.bounds },
     displays: screen.getAllDisplays().map(display => ({ id: display.id, bounds: { ...display.bounds } })),
-    primaryDisplayId: screen.getPrimaryDisplay().id
+    primaryDisplayId: screen.getPrimaryDisplay().id,
+    clockDisplayId: clockDisplay.id,
+    clockBounds: { ...clockDisplay.bounds }
   };
 }
 
@@ -871,6 +955,13 @@ function setupIPC() {
     flushState();
     broadcastPreferences(event.sender);
     return true;
+  });
+  ipcMain.handle('dayan:start-clock-edit', event => trusted(event) ? startClockEdit() : false);
+  ipcMain.handle('dayan:clock-edit-shortcut', (event, value) => {
+    if (!trusted(event) || securityLocked || lockStarting) return { ok: false, error: '请先解锁桌面' };
+    const result = configureClockEditShortcut(value);
+    if (result.ok) { flushState(); notify(); }
+    return result;
   });
   ipcMain.handle('dayan:editor-ready', event => presentationEditor.ready(event.sender));
   ipcMain.handle('dayan:editor-close', event => { if (event.sender === presentationEditor.window?.webContents) presentationEditor.close(); });
@@ -1259,6 +1350,10 @@ else {
       const result = configureLockShortcut(state.lockShortcut);
       if (!result.ok) shortcutError = result.error;
     }
+    const clockShortcut = state.clockEditShortcut || DEFAULT_CLOCK_EDIT_SHORTCUT;
+    const clockResult = configureClockEditShortcut(clockShortcut);
+    if (!clockResult.ok) clockShortcutError = clockResult.error;
+    else if (!state.clockEditShortcut) flushState();
     createWindow(); createTray();
     weatherService = createWeatherService({ fetch: networkFetch, onUpdate: weather => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dayan:weather-state', weather);

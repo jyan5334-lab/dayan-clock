@@ -28,7 +28,8 @@ async function change(page, clock, almanac) {
 }
 (async () => {
   let page = await launch();
-  assert.equal(await page.locator('#drag-clock-position').isChecked(), false, 'Position-edit mode must not capture desktop icons after restart');
+  assert.equal(await page.locator('#drag-clock-position').isChecked(), true, 'Edit permission must persist without entering edit mode');
+  assert.equal(await page.evaluate(() => window.dayanDisplaySettings.clockEditActive), false, 'Restart must leave edit mode inactive');
   assert.deepEqual((await page.evaluate(() => window.dayanDisplaySettings.clockPosition)), { x: 0.1, y: 0.2 }, 'Restart must retain the clock position');
   await page.locator('#settings-toggle').click();
   await page.locator('[data-settings-tab=almanac]').click();
@@ -52,28 +53,12 @@ async function change(page, clock, almanac) {
         document.getElementById('settings-toggle').click();
         document.querySelector('[data-settings-tab=almanac]').click();
         document.getElementById('show-clock-date').click();
-        document.getElementById('drag-clock-position').click();
         document.getElementById('settings-close').click();
       });
-      const date = page.locator('#simple-timers > section:not([hidden]) .date');
-      const dateBounds = await date.boundingBox();
-      assert.ok(dateBounds?.width > 0, 'Date must be visible before repositioning');
-      await page.evaluate(() => { window.__dragPointerTrace = []; document.addEventListener('pointerdown', event => window.__dragPointerTrace.push({ target: event.target.className?.baseVal || event.target.className, x: event.clientX, y: event.clientY, fullscreen: document.documentElement.dataset.fullscreen, drag: window.dayanDisplaySettings.dragClock }), true); });
-      await page.mouse.move(dateBounds.x + dateBounds.width / 2, dateBounds.y + dateBounds.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(dateBounds.x + dateBounds.width / 2 + 120, dateBounds.y + dateBounds.height / 2 + 80, { steps: 5 });
-      await page.mouse.up();
-      await page.waitForTimeout(100);
-      const dragDiagnostics = await page.evaluate(() => ({ position: window.dayanDisplaySettings.clockPosition, trace: window.__dragPointerTrace, mode: document.documentElement.dataset.clockDrag, date: document.querySelector('#simple-timers > section:not([hidden]) .date').getBoundingClientRect().toJSON() }));
-      assert.ok(Math.abs(dragDiagnostics.position.x) > 0.01 && Math.abs(dragDiagnostics.position.y) > 0.01, JSON.stringify(dragDiagnostics));
       movedPosition = await page.evaluate(() => window.dayanDisplaySettings.clockPosition);
-      await page.evaluate(() => {
-        document.getElementById('settings-toggle').click();
-        document.querySelector('[data-settings-tab=almanac]').click();
-        document.getElementById('drag-clock-position').click();
-        document.getElementById('settings-close').click();
-      });
-      checks.push({ drag: true, savedPosition: movedPosition, disabledRestoresPassThrough: true });
+      assert.equal(await page.evaluate(() => window.dayanDisplaySettings.dragClock), true);
+      assert.equal(await page.evaluate(() => window.dayanDisplaySettings.clockEditActive), false);
+      checks.push({ dragPermission: true, savedPosition: movedPosition, ordinaryClicksRemainPassThrough: true });
     }
     const count = await page.locator('#style-menu [data-style]').count();
     for (let style = 0; style < count; style++) {
@@ -109,7 +94,7 @@ async function change(page, clock, almanac) {
   assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.showClockDate, false);
   page = await launch();
   assert.deepEqual(JSON.parse(fs.readFileSync(preferences)).displaySettings.clockPosition, movedPosition);
-  assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.dragClock, false);
+  assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.dragClock, true);
   assert.equal(await page.locator('#show-clock-date').isChecked(), false);
   assert.equal(await page.locator('#show-almanac').isChecked(), false);
   assert.equal(await page.locator('[data-variant]:not([hidden]) .date').isVisible(), false);

@@ -39,7 +39,7 @@ const readLog = () => fs.readFileSync(path.join(data, 'diagnostics/render-events
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForSelector('html[data-desktop-hosted=true]');
   await page.waitForFunction(() => {
-    const frames = [...document.querySelectorAll('section:not([hidden]) .wallpaper-media > iframe')];
+    const frames = [...document.querySelectorAll('#simple-timers .wallpaper-media > iframe')];
     return frames.length > 0 && frames.every(frame => frame.contentDocument?.documentElement.dataset.ready === 'true');
   });
   page.on('framenavigated', frame => navigations.push(frame.url()));
@@ -60,11 +60,11 @@ const readLog = () => fs.readFileSync(path.join(data, 'diagnostics/render-events
     await page.locator(`section:not([hidden]) [data-background="${id}"]`).evaluate(button => button.click());
     await setLayout(layout);
     await page.waitForFunction(() => {
-      const frames = [...document.querySelector('section:not([hidden]) .wallpaper-media').children];
+      const frames = [...document.querySelector('#simple-timers .wallpaper-media').children];
       return frames.length === 2 && frames.every(frame => frame.contentDocument?.URL === frame.src && frame.contentDocument.readyState === 'complete' && (!frame.src.includes('/dynamic/') || frame.contentDocument.documentElement.dataset.ready === 'true'));
     });
     await page.evaluate(() => {
-      window.__stableMedia = [...document.querySelector('section:not([hidden]) .wallpaper-media').children];
+      window.__stableMedia = [...document.querySelector('#simple-timers .wallpaper-media').children];
       window.__stableDocuments = window.__stableMedia.map(frame => frame.contentDocument);
     });
     const before = navigations.length;
@@ -80,10 +80,10 @@ const readLog = () => fs.readFileSync(path.join(data, 'diagnostics/render-events
     if(id==='pelican-island'){
       const swapped=structuredClone(layout);swapped.primaryDisplayId=2;swapped.content={...layout.displays[1].bounds};
       await setLayout(swapped);
-      await page.waitForFunction(()=>[...document.querySelectorAll('section:not([hidden]) .wallpaper-media > iframe')].every(frame=>frame.contentWindow.__pelican.getState().greetingsAllowed===(frame.dataset.display==='2')));
+      await page.waitForFunction(()=>[...document.querySelectorAll('#simple-timers .wallpaper-media > iframe')].every(frame=>frame.contentWindow.__pelican.getState().greetingsAllowed===(frame.dataset.display==='2')));
       assert.equal(await page.evaluate(()=>window.__stableMedia.every((frame,index)=>frame.contentDocument===window.__stableDocuments[index])),true,'Changing primary display must retain the 3D scene');
       await setLayout(layout);
-      await page.waitForFunction(()=>[...document.querySelectorAll('section:not([hidden]) .wallpaper-media > iframe')].every(frame=>frame.contentWindow.__pelican.getState().greetingsAllowed===(frame.dataset.display==='1')));
+      await page.waitForFunction(()=>[...document.querySelectorAll('#simple-timers .wallpaper-media > iframe')].every(frame=>frame.contentWindow.__pelican.getState().greetingsAllowed===(frame.dataset.display==='1')));
     }
     await page.waitForTimeout(300);
     assert.equal(navigations.length, before, id + ': layout refresh must not navigate background pages');
@@ -92,7 +92,7 @@ const readLog = () => fs.readFileSync(path.join(data, 'diagnostics/render-events
     await setLayout(removed);
     assert.equal(await page.evaluate(() => window.__stableMedia[0].isConnected && !window.__stableMedia[1].isConnected), true, id + ': unplug removes only that monitor');
     await setLayout(layout);
-    assert.equal(await page.evaluate(() => window.__stableMedia[0].isConnected && document.querySelector('section:not([hidden]) .wallpaper-media').children.length === 2), true, id + ': reconnect retains the unaffected monitor');
+    assert.equal(await page.evaluate(() => window.__stableMedia[0].isConnected && document.querySelector('#simple-timers .wallpaper-media').children.length === 2), true, id + ': reconnect retains the unaffected monitor');
     checks.push({ background: id, geometryAndReorderCycles: 10, iframeOwnershipPreserved: true, unplugAndReconnect: true });
   }
   await setLayout(actual);

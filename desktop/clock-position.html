@@ -3,19 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'">
-  <title>调整时间位置</title>
+  <title>调整时间位置和大小</title>
   <style>
     * { box-sizing:border-box; }
     html,body { width:100%;height:100%;margin:0;overflow:hidden;background:transparent; }
     body { border:1px dashed #b4ecdd99;border-radius:4px;background:#ffffff03;cursor:move;user-select:none;touch-action:none; }
-    body.dragging { border-color:transparent; }
-    button { position:absolute;right:3px;top:3px;width:28px;height:28px;display:grid;place-items:center;padding:0;border:1px solid #ffffff55;border-radius:4px;background:#142522;color:#e5fff6;cursor:pointer; }
+    body.dragging { border-color:#b4ecdd; }
+    .toolbar { position:absolute;right:4px;top:4px;display:flex;align-items:center;gap:4px;color:#e5fff6;font:12px "Segoe UI",sans-serif;text-shadow:0 1px 3px #000; }
+    button { width:30px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #ffffff55;border-radius:4px;background:#142522;color:#e5fff6;cursor:pointer; }
     button:hover,button:focus-visible { background:#315449; }
     button svg { width:17px;height:17px; }
+    #resize { position:absolute;right:3px;bottom:3px;width:24px;height:24px;border:0;background:#75fff055;cursor:nwse-resize; }
+    #resize svg { width:14px;height:14px; }
   </style>
 </head>
 <body>
-  <button id="done" type="button" title="完成位置调整 (Esc)" aria-label="完成位置调整"><i data-lucide="x"></i></button>
+  <div class="toolbar"><span>调整位置大小</span><button id="cancel" type="button" title="取消调整" aria-label="取消调整"><i data-lucide="x"></i></button><button id="done" type="button" title="确定保存" aria-label="确定保存"><i data-lucide="check"></i></button></div>
+  <button id="resize" type="button" title="调整大小" aria-label="调整大小"><i data-lucide="maximize-2"></i></button>
   <script src="../renderer/lucide.min.js"></script>
   <script src="clock-position.js"></script>
 </body>
