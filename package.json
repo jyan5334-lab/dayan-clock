@@ -1,6 +1,6 @@
 {
   "name": "dayan-clock",
-  "version": "1.6.38",
+  "version": "1.6.39",
   "description": "DAYAN Desktop - local desktop display, protection and timer tool",
   "author": "DAYAN",
   "license": "UNLICENSED",
@@ -29,6 +29,7 @@
     "test:lock-menu": "node tools/check-lock-menu.cjs",
     "build:dynamic-wallpapers": "node tools/build-fox-wallpaper.cjs && node tools/build-island-wallpaper.cjs",
     "test:island-wallpaper": "node tools/check-island-wallpaper.cjs",
+    "test:island-recovery": "node tools/check-island-recovery.cjs",
     "test:weather": "node tools/check-weather.cjs",
     "test:weather-render": "node tools/check-island-weather.cjs",
     "test:weather-network": "node tools/check-weather-network.cjs",

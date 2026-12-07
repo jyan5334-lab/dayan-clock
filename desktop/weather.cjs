@@ -65,21 +65,21 @@ function codeCondition(code) {
 function parseOpenMeteo(data) {
   const c = data.current;
   if (!c || num(c.temperature_2m) == null || num(c.weather_code) == null || !Number.isFinite(Date.parse(c.time))) throw Error('invalid Open-Meteo payload');
-  return { provider: 'open-meteo', condition: codeCondition(num(c.weather_code)), weatherCode: num(c.weather_code), temperatureC: num(c.temperature_2m), feelsLikeC: num(c.apparent_temperature), cloudCover: clamp(num(c.cloud_cover) ?? 0, 0, 100), precipitationMm: num(c.precipitation) ?? 0, rainMm: num(c.rain) ?? 0, windKmh: num(c.wind_speed_10m), isDay: c.is_day == null ? null : Boolean(c.is_day), observedAt: c.time };
+  return { provider: 'open-meteo', condition: codeCondition(num(c.weather_code)), weatherCode: num(c.weather_code), temperatureC: num(c.temperature_2m), humidity: num(c.relative_humidity_2m), feelsLikeC: num(c.apparent_temperature), cloudCover: clamp(num(c.cloud_cover) ?? 0, 0, 100), precipitationMm: num(c.precipitation) ?? 0, rainMm: num(c.rain) ?? 0, windKmh: num(c.wind_speed_10m), isDay: c.is_day == null ? null : Boolean(c.is_day), observedAt: c.time };
 }
 function parseMet(data) {
   const first = data.properties?.timeseries?.[0], instant = first?.data?.instant?.details, next = first?.data?.next_1_hours || first?.data?.next_6_hours;
   const symbol = next?.summary?.symbol_code || '', precipitation = num(next?.details?.precipitation_amount) ?? 0, cloud = clamp(num(instant?.cloud_area_fraction) ?? 0, 0, 100);
   if (num(instant?.air_temperature) == null || !symbol || !Number.isFinite(Date.parse(first?.time))) throw Error('invalid MET payload');
   const condition = /thunder/.test(symbol) ? 'storm' : /snow|sleet|hail/.test(symbol) ? 'snow' : /rain|drizzle|shower/.test(symbol) ? /heavy/.test(symbol) || precipitation / (first.data.next_1_hours ? 1 : 6) > 3 ? 'heavy-rain' : 'rain' : /fog/.test(symbol) ? 'fog' : cloud > 85 ? 'cloudy' : cloud > 45 ? 'partly-cloudy' : 'clear';
-  return { provider: 'met-no', condition, weatherCode: null, temperatureC: num(instant.air_temperature), feelsLikeC: null, cloudCover: cloud, precipitationMm: precipitation, rainMm: precipitation, windKmh: num(instant.wind_speed) == null ? null : num(instant.wind_speed) * 3.6, isDay: null, observedAt: first.time };
+  return { provider: 'met-no', condition, weatherCode: null, temperatureC: num(instant.air_temperature), humidity: num(instant.relative_humidity), feelsLikeC: null, cloudCover: cloud, precipitationMm: precipitation, rainMm: precipitation, windKmh: num(instant.wind_speed) == null ? null : num(instant.wind_speed) * 3.6, isDay: null, observedAt: first.time };
 }
 function parseWttr(data) {
   const c = data.current_condition?.[0];
   if (!c || num(c.temp_C) == null || num(c.weatherCode) == null || !c.weatherDesc?.[0]?.value) throw Error('invalid wttr payload');
   const cloud = clamp(num(c.cloudcover) ?? 0, 0, 100), rain = num(c.precipMM) ?? 0, text = c.weatherDesc[0].value.toLowerCase();
   const condition = /thunder|storm/.test(text) ? 'storm' : /snow|sleet|ice/.test(text) ? 'snow' : /heavy rain|torrential/.test(text) ? 'heavy-rain' : /rain|drizzle|shower/.test(text) ? 'rain' : /fog|mist/.test(text) ? 'fog' : cloud > 85 ? 'cloudy' : cloud > 45 ? 'partly-cloudy' : 'clear';
-  return { provider: 'wttr.in', condition, weatherCode: num(c.weatherCode), temperatureC: num(c.temp_C), feelsLikeC: num(c.FeelsLikeC), cloudCover: cloud, precipitationMm: rain, rainMm: rain, windKmh: num(c.windspeedKmph), isDay: null, observedAt: c.localObsDateTime || c.observation_time || null };
+  return { provider: 'wttr.in', condition, weatherCode: num(c.weatherCode), temperatureC: num(c.temp_C), humidity: num(c.humidity), feelsLikeC: num(c.FeelsLikeC), cloudCover: cloud, precipitationMm: rain, rainMm: rain, windKmh: num(c.windspeedKmph), isDay: null, observedAt: c.localObsDateTime || c.observation_time || null };
 }
 function createWeatherService({ fetch, onUpdate, refreshMs = REFRESH_MS, timeoutMs = 9000, now = () => new Date() } = {}) {
   if (typeof fetch !== 'function') throw new TypeError('weather service requires fetch');
@@ -101,7 +101,7 @@ function createWeatherService({ fetch, onUpdate, refreshMs = REFRESH_MS, timeout
   async function fetchWeather(loc, signal) {
     const lat = encodeURIComponent(loc.latitude), lon = encodeURIComponent(loc.longitude);
     const candidates = [
-      [`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,wind_speed_10m,is_day&timezone=auto&forecast_days=1`, parseOpenMeteo],
+      [`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,wind_speed_10m,is_day&timezone=auto&forecast_days=1`, parseOpenMeteo],
       [`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, parseMet],
       [`https://wttr.in/${lat},${lon}?format=j1`, parseWttr]
     ];

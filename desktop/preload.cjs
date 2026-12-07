@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('dayan', {
   updateDismiss: action => ipcRenderer.invoke('dayan:update-dismiss', action),
   updateClose: () => ipcRenderer.send('dayan:update-close'),
   weatherState: () => ipcRenderer.invoke('dayan:weather-state'),
+  reportWallpaperHealth: value => ipcRenderer.send('dayan:wallpaper-health', value),
   onWeather: callback => {
     const listener = (_event, value) => callback(value);
     ipcRenderer.on('dayan:weather-state', listener);

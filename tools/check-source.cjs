@@ -32,7 +32,7 @@ for (const item of backgrounds) {
   assert.ok(file.startsWith(path.join(root, 'assets/backgrounds') + path.sep), 'Wallpaper escapes asset directory');
   const image = fs.readFileSync(file);
   if (path.extname(file) === '.html') {
-    assert.match(image.toString('utf8'), /requestAnimationFrame|src="animation.js"|src="derived\/island.bundle.js"/);
+    assert.match(image.toString('utf8'), /requestAnimationFrame|src="animation.js"|src="island-boot.js"/);
     assert.equal(item.kind, 'html');
     assert.ok(item.thumb && fs.existsSync(fileURLToPath(item.thumb)), `Missing preview for ${item.id}`);
   } else if (path.extname(file) === '.png') {

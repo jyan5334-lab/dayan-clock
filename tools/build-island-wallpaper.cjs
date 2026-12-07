@@ -32,7 +32,7 @@ replace(/let pixelRatio = [^;]+;/,
 replace(/const renderer = new THREE\.WebGLRenderer\(\{ antialias: false, powerPreference: 'high-performance' \}\);/,
   "const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });");
 replace(/const composerRT = new THREE\.WebGLRenderTarget\(16, 16, \{ type: THREE\.HalfFloatType, samples: 4 \}\);/,
-  'const composerRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 2 });');
+  'const composerRT = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: window.__dayanIslandLifecycle?.attempt ? 0 : 2 });');
 replace(/const camera = new THREE\.PerspectiveCamera\(48, innerWidth \/ innerHeight, 0\.05, 4000\);/,
   'const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.35, 3200);');
 replace(/const controls = new OrbitControls[\s\S]*?controls.zoomSpeed = 0.9;/,'');

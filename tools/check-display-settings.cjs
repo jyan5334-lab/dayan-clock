@@ -29,6 +29,7 @@ async function change(page, clock, almanac) {
 (async () => {
   let page = await launch();
   assert.equal(await page.locator('#drag-clock-position').isChecked(), true, 'Edit permission must persist without entering edit mode');
+  assert.equal(await page.locator('#show-weather').isChecked(), true, 'Existing preferences without a weather setting should default to visible');
   assert.equal(await page.evaluate(() => window.dayanDisplaySettings.clockEditActive), false, 'Restart must leave edit mode inactive');
   assert.deepEqual((await page.evaluate(() => window.dayanDisplaySettings.clockPosition)), { x: 0.1, y: 0.2 }, 'Restart must retain the clock position');
   await page.locator('#settings-toggle').click();
@@ -48,6 +49,19 @@ async function change(page, clock, almanac) {
         win.webContents.send('dayan:window-state', { fullscreen: true, locked: false, presentationLayout: { scope: 'all', area: { x: -1280, y: -900, width: 3200, height: 1980 }, content: { x: 0, y: 0, width: 1920, height: 1080 } } });
       });
       await page.waitForSelector('html[data-fullscreen=true]');
+      await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('dayan:weather-state', { ok: true, condition: 'cloudy', temperatureC: 18, humidity: 67, sunrise: '2026-12-07T00:00:00.000Z', sunset: '2026-12-07T10:00:00.000Z', moonrise: null, moonset: '2026-12-07T16:30:00.000Z', timezone: 'Asia/Shanghai', location: { city: '上海', country: '中国' } }));
+      await page.locator('[data-variant]:not([hidden]) .weather-module').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('[data-variant]:not([hidden]) .weather-city').textContent(), '上海');
+      assert.equal(await page.locator('[data-variant]:not([hidden]) .weather-condition').textContent(), '阴');
+      assert.equal(await page.locator('[data-variant]:not([hidden]) [data-weather=humidity]').textContent(), '67%');
+      assert.equal(await page.locator('[data-variant]:not([hidden]) .weather-module').evaluate(element => getComputedStyle(element).pointerEvents), 'none');
+      const weatherBounds = await page.locator('[data-variant]:not([hidden]) .weather-module').boundingBox();
+      assert.ok(weatherBounds.x >= 1280 && weatherBounds.y >= 900, `Weather module must be anchored to the primary display, not the secondary screen: ${JSON.stringify(weatherBounds)}`);
+      await page.evaluate(() => { document.getElementById('settings-toggle').click(); document.querySelector('[data-settings-tab=almanac]').click(); document.getElementById('show-weather').click(); });
+      await page.locator('[data-variant]:not([hidden]) .weather-module').waitFor({ state: 'hidden' });
+      await page.evaluate(() => document.getElementById('show-weather').click());
+      await page.locator('[data-variant]:not([hidden]) .weather-module').waitFor({ state: 'visible' });
+      await page.evaluate(() => document.getElementById('settings-close').click());
       assert.equal(await page.locator('#simple-timers > section:not([hidden]) .date').evaluate(element => element.style.translate), '192px 216px', 'Saved position must apply when fullscreen is restored');
       await page.evaluate(() => {
         document.getElementById('settings-toggle').click();
@@ -94,6 +108,7 @@ async function change(page, clock, almanac) {
   assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.showClockDate, false);
   page = await launch();
   assert.deepEqual(JSON.parse(fs.readFileSync(preferences)).displaySettings.clockPosition, movedPosition);
+  assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.showWeather, true);
   assert.equal(JSON.parse(fs.readFileSync(preferences)).displaySettings.dragClock, true);
   assert.equal(await page.locator('#show-clock-date').isChecked(), false);
   assert.equal(await page.locator('#show-almanac').isChecked(), false);

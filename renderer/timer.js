@@ -21,6 +21,12 @@
   root.prepend(wallpaperLayer);
   const sharedMedia=wallpaperLayer.querySelector('.wallpaper-media');
   const sharedTransition=wallpaperLayer.querySelector('.wallpaper-transition');
+  window.addEventListener('message',event=>{
+    if(event.data?.type!=='dayan:island-health')return;
+    const frame=[...sharedMedia.querySelectorAll('iframe')].find(item=>item.contentWindow===event.source&&item.dataset.wallpaperBackground==='pelican-island');
+    if(!frame)return;
+    window.dayan?.reportWallpaperHealth?.({status:event.data.status,reason:event.data.reason,attempt:event.data.attempt,display:frame.dataset.display||'viewport'});
+  });
   let lastSave='';
   let displaySettings=window.dayanDisplaySettings||{showAlmanac:true,showClockDate:true,modes:{clock:false,watch:true,down:true,up:true}};
   const pad=n=>String(n).padStart(2,'0');
@@ -53,6 +59,8 @@
     presentationLayout=layout;
     const all=layout?.scope==='all'&&layout.area&&layout.content;
     root.classList.toggle('presentation-all',Boolean(all));
+    const contentDisplay=layout?.displays?.find(display=>display.bounds?.x===layout.content?.x&&display.bounds?.y===layout.content?.y);
+    root.classList.toggle('weather-primary',!layout?.content||layout.scope==='all'||String(contentDisplay?.id)===String(layout.primaryDisplayId));
     if(!layout?.area||!layout?.content){
       for(const name of ['--dayan-primary-left','--dayan-primary-top','--dayan-primary-width','--dayan-primary-height'])root.style.removeProperty(name);
       models.forEach(model=>applyClockPosition(model));
@@ -96,6 +104,23 @@
     const backgroundMarkup=backgrounds.map((b,index)=>`${index===0||b.group!==backgrounds[index-1].group?`<div class="background-group-heading">${b.group||'内置背景'}</div>`:''}<button type="button" class="background-choice cursor-interaction" data-background="${b.id}" aria-label="${b.label}" aria-pressed="false"><img src="${b.thumb||b.src}" alt="" loading="lazy"><span>${b.label}</span></button>`).join('');
     section.innerHTML=`<div class="timer ${variants[i]}" aria-label="${section.dataset.variant}"><header><div class="brand">${icon('timer')}<span>计时器</span></div><div class="modes" role="group" aria-label="显示模式"><button class="cursor-interaction" type="button" data-mode="up"><span class="mode-label">正计时</span></button><button class="cursor-interaction" type="button" data-mode="down"><span class="mode-label">倒计时</span></button><button class="cursor-interaction" type="button" data-mode="watch"><span class="mode-label">秒表</span></button><button class="cursor-interaction" type="button" data-mode="clock"><span class="mode-label">时钟</span></button></div></header><div class="display">${ring}<div class="readout" role="timer" aria-label="时间"><span class="digits">00:00</span><span class="fraction" hidden>.00</span></div><time class="date" hidden></time><span class="status" aria-live="polite">准备就绪</span></div><div class="settings"><label hidden><input type="number" class="minutes" min="0" max="5999" step="1" value="5" aria-label="分钟"> 分</label><label hidden><input type="number" class="seconds" min="0" max="59" step="1" value="0" aria-label="秒"> 秒</label></div><div class="actions"><button type="button" class="action primary cursor-interaction" data-action="toggle">${icon('play')}<span>开始</span></button><button type="button" class="action reset cursor-interaction" data-action="reset" aria-label="重置" data-tooltip="重置">${icon('rotate-ccw')}</button></div><div class="error" role="alert"></div><div class="background-tools"><button type="button" class="background-toggle cursor-interaction" data-background-toggle aria-label="选择背景" data-tooltip="选择背景" aria-expanded="false">${icon('image')}</button></div><div class="background-picker" id="background-picker-${i}" role="dialog" aria-label="背景选择" hidden><div class="picker-heading"><span>背景</span><button type="button" class="picker-close cursor-interaction" data-background-close aria-label="关闭背景选择">${icon('x')}</button></div><div class="background-grid">${backgroundMarkup}</div><button type="button" class="original-background cursor-interaction" data-background="original" aria-pressed="false">${icon('rotate-ccw')}<span>原始背景</span></button></div></div>`;
     const app=section.querySelector('.timer'),q=sel=>app.querySelector(sel);
+    q('.background-picker').insertAdjacentHTML('afterend','<aside class="weather-module" aria-label="当前位置天气" hidden><div class="weather-heading"><span class="weather-city"></span><span class="weather-condition"></span></div><div class="weather-temperature"></div><div class="weather-details"><div><span>湿度</span><strong data-weather="humidity"></strong></div><div><span>日出</span><strong data-weather="sunrise"></strong></div><div><span>日落</span><strong data-weather="sunset"></strong></div><div><span>月出</span><strong data-weather="moonrise"></strong></div><div><span>月落</span><strong data-weather="moonset"></strong></div></div></aside>');
+    const renderWeather=()=>{
+      const panel=q('.weather-module'),state=weatherState,loc=state?.location;
+      panel.hidden=displaySettings.showWeather===false;
+      q('.weather-city').textContent=loc?.city||loc?.country||'当前位置';
+      q('.weather-condition').textContent=({clear:'晴', 'partly-cloudy':'少云',cloudy:'阴',fog:'雾',rain:'小雨','heavy-rain':'暴雨',storm:'雷暴',snow:'雪'})[state?.condition]||'天气加载中';
+      q('.weather-temperature').textContent=Number.isFinite(state?.temperatureC)?`${Math.round(state.temperatureC)}°C`:'--°C';
+      const time=value=>{
+        if(!value)return '—';
+        const date=new Date(value);if(!Number.isFinite(date.getTime()))return '—';
+        try{return new Intl.DateTimeFormat('zh-CN',{timeZone:state?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);}
+        catch{return '—';}
+      };
+      q('[data-weather="humidity"]').textContent=Number.isFinite(state?.humidity)?`${Math.round(state.humidity)}%`:'—';
+      for(const key of ['sunrise','sunset','moonrise','moonset'])q(`[data-weather="${key}"]`).textContent=time(state?.[key]);
+    };
+    renderWeather();
     q('.date').insertAdjacentHTML('afterend','<div class="almanac" hidden aria-label="今日黄历"><div class="almanac-main"><span class="almanac-lunar"></span><span class="almanac-day"></span></div><div class="almanac-note"></div><div class="almanac-row"><span class="almanac-label good">宜</span><span data-almanac-yi></span></div><div class="almanac-row"><span class="almanac-label avoid">忌</span><span data-almanac-ji></span></div></div>');
     q('.brand span').textContent='DAYAN桌面';
     q('.almanac').insertAdjacentHTML('afterend',`<button type="button" class="unlock-launch" aria-label="点击解锁">${icon('lock-keyhole')}<span>点击解锁</span></button>`);
@@ -165,12 +190,13 @@
                 frame.style.zIndex='2';
               }
               if(background.kind==='html'){
+                if(background.id==='pelican-island')frame.dataset.startDelay=String(existing.size*1800);
                 frame.title=background.label;frame.tabIndex=-1;frame.setAttribute('aria-hidden','true');frame.setAttribute('loading','eager');
                 frame.addEventListener('load',()=>{
                   let checks=0;
                   const reveal=()=>{
                     if(frame.dataset.wallpaperBackground!==s.background)return;
-                    const ready=frame.contentDocument?.documentElement?.dataset.ready==='true';
+                    const ready=frame.contentDocument?.documentElement?.dataset.ready==='true'||frame.contentDocument?.documentElement?.dataset.fallback==='true';
                     if(ready||checks++>40){
                       frame.style.opacity='1';
                       if(frame.dataset.wallpaperBackground!==s.background)return;
@@ -189,6 +215,7 @@
                 frame.addEventListener('load',()=>sendWeather(frame,true));
               }
               frame.src=background.src;
+              existing.set(id,frame);
             }
             if(display){
               const bounds=display.bounds,area=presentationLayout.area;
@@ -303,7 +330,7 @@
       }
       s.target=(minutes*60+seconds)*1000;reset();render();save();
     }));
-    models.push({s,render,restore,section,app});
+    models.push({s,render,restore,section,app,renderWeather});
     applyClockPosition(models.at(-1));
     const state=window.openai?.widgetState?.privateContent;
     if(state?.version===2)restore(state.simpleTimers?.[0]);
@@ -314,11 +341,11 @@
     }
   });
   root.addEventListener('dayan:refresh',()=>{models.forEach(model=>model.render());reportClockBounds();});
-  root.addEventListener('dayan:display-settings',event=>{displaySettings=event.detail||displaySettings;models.forEach(model=>{model.render();applyClockPosition(model);});});
+  root.addEventListener('dayan:display-settings',event=>{displaySettings=event.detail||displaySettings;models.forEach(model=>{model.renderWeather();model.render();applyClockPosition(model);});});
   root.addEventListener('dayan:checkpoint',save);
   refresh();
-  window.dayan?.onWeather?.(value=>{weatherState=value||null;broadcastWeather();});
-  window.dayan?.weatherState?.().then(value=>{if(value){weatherState=value;broadcastWeather();}}).catch(()=>{});
+  window.dayan?.onWeather?.(value=>{weatherState=value||null;broadcastWeather();models.forEach(model=>{model.renderWeather();model.render();});});
+  window.dayan?.weatherState?.().then(value=>{if(value){weatherState=value;broadcastWeather();models.forEach(model=>{model.renderWeather();model.render();});}}).catch(()=>{});
   let ticker;
   const tick=()=>{
     if(!root.isConnected)return;

@@ -47,6 +47,7 @@
   const settingsFooters = [...document.querySelectorAll('[data-settings-footer]')];
   const showAlmanac = document.getElementById('show-almanac');
   const showClockDate = document.getElementById('show-clock-date');
+  const showWeather = document.getElementById('show-weather');
   const dragClockPosition = document.getElementById('drag-clock-position');
   const clockEditShortcut = document.getElementById('clock-edit-shortcut');
   const clockEditShortcutClear = document.getElementById('clock-edit-shortcut-clear');
@@ -62,7 +63,7 @@
   let policyRequest, policyBusy = false, lastPolicy, returnToSettings = false;
   let chromeTimer;
   let style = 1, widget;
-  let displaySettings = { showAlmanac: true, showClockDate: true, modes: { clock: false, watch: true, down: true, up: true } };
+  let displaySettings = { showAlmanac: true, showClockDate: true, showWeather: true, modes: { clock: false, watch: true, down: true, up: true } };
   let autoStartEnabled = true;
   let windowLayers = { unlocked: 'top', locked: 'top', displayScope: 'current' };
   let security = { passwordConfigured: false, locked: false, clockEditShortcut: 'Control+Alt+F8' };
@@ -152,7 +153,7 @@
     const position = value?.clockPosition && typeof value.clockPosition === 'object' ? value.clockPosition : {};
     const bounded = item => Number.isFinite(item) ? Math.max(-1, Math.min(1, item)) : 0;
     const scale = Number.isFinite(value?.clockScale) ? Math.max(.7, Math.min(1.6, value.clockScale)) : 1;
-    return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: value?.clockDisplayId ?? null, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
+    return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, showWeather: value?.showWeather !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: value?.clockDisplayId ?? null, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
   };
   const selectSettingsTab = name => {
     const selected = settingsTabs.some(tab => tab.dataset.settingsTab === name) ? name : 'policy';
@@ -164,6 +165,7 @@
     window.dayanDisplaySettings = displaySettings;
     showAlmanac.checked = displaySettings.showAlmanac;
     showClockDate.checked = displaySettings.showClockDate;
+    showWeather.checked = displaySettings.showWeather;
     dragClockPosition.checked = displaySettings.dragClock;
     clockEditShortcut.value = security.clockEditShortcut || 'Control+Alt+F8';
     clockEditShortcutStatus.textContent = security.clockShortcutError || '全屏时使用此快捷键进入位置和大小调整。';
@@ -383,6 +385,7 @@
   settingsTabs.forEach(tab => tab.addEventListener('click', () => { selectSettingsTab(tab.dataset.settingsTab); if (tab.dataset.settingsTab === 'policy') refreshPolicy(); }));
   showAlmanac.addEventListener('change', () => { displaySettings = { ...displaySettings, showAlmanac: showAlmanac.checked }; syncDisplaySettings(); save(); });
   showClockDate.addEventListener('change', () => { displaySettings = { ...displaySettings, showClockDate: showClockDate.checked }; syncDisplaySettings(); save(); });
+  showWeather.addEventListener('change', () => { displaySettings = { ...displaySettings, showWeather: showWeather.checked }; syncDisplaySettings(); save(); });
   dragClockPosition.addEventListener('change', async () => {
     displaySettings = { ...displaySettings, dragClock: dragClockPosition.checked };
     if (!await bridge.setClockDragMode(displaySettings.dragClock)) {

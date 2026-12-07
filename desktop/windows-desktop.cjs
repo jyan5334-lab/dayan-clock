@@ -80,4 +80,7 @@ function createDesktopHost(userData) {
     }
   };
 }
-module.exports = { createDesktopHost };
+function shouldPreserveHostedDesktop(requestedHosted, alreadyHosted) {
+  return requestedHosted === true && alreadyHosted === true;
+}
+module.exports = { createDesktopHost, shouldPreserveHostedDesktop };

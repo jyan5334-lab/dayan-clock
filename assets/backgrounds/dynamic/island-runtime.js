@@ -176,18 +176,22 @@ function frame(now){
   );
   sunLight.position.copy(sunLight.target.position).addScaledVector(ld,80);
   if(now>=actionAt&&!['aerial','coast','overlook'].includes(cam.mode)){pelican.greet(-1);slowUntil=now+3500;actionAt=Infinity;}
-  weatherLayer.afterCamera(rdt);showGreeting(date,now);positionGreeting(now);composer.render();frameCount++;
+  weatherLayer.afterCamera(rdt);showGreeting(date,now);positionGreeting(now);composer.render();
+  if(renderer.getContext().isContextLost())return;
+  frameCount++;
+  window.__dayanIslandLifecycle?.frame();
   renderCost=renderCost*.97+(performance.now()-started)*.03;
   if(frameCount%600===0&&renderCost>38)degradeQuality();
   if(!window.__appReady){window.__appReady=true;document.documentElement.dataset.ready='true';document.getElementById('loader').hidden=true;}
 }
 function resume(){
-  cancelAnimationFrame(raf);lastTime=0;suspended=document.hidden;
+  cancelAnimationFrame(raf);lastTime=0;suspended=document.hidden||document.documentElement.dataset.fallback==='true';
   if(!suspended&&!contextLost)raf=requestAnimationFrame(frame);
 }
 document.addEventListener('visibilitychange',resume);
 renderer.domElement.addEventListener('webglcontextlost',event=>{event.preventDefault();contextLost=true;cancelAnimationFrame(raf);});
-renderer.domElement.addEventListener('webglcontextrestored',()=>{contextLost=false;updateTimeOfDay(director.localHour(nowDate()),true);resume();});
+renderer.domElement.addEventListener('webglcontextrestored',()=>{contextLost=false;environmentReady=false;updateTimeOfDay(director.localHour(nowDate()),false);resume();scheduleEnvironment();});
+window.addEventListener('dayan:island-pause',()=>{suspended=true;cancelAnimationFrame(raf);});
 window.addEventListener('pagehide',()=>{cancelAnimationFrame(raf);});
 ride.vTarget=17/3.6;ride.v=ride.vTarget;
 stabilizeSceneDepth();
@@ -198,7 +202,10 @@ updateTimeOfDay(director.localHour(nowDate()),false);
 const scheduleIdle=window.requestIdleCallback
   ? callback=>window.requestIdleCallback(callback,{timeout:1500})
   : callback=>window.setTimeout(callback,80);
-scheduleIdle(()=>{if(!contextLost)updateTimeOfDay(director.localHour(nowDate()),true);});
+function scheduleEnvironment(){
+  if(window.__dayanIslandLifecycle?.attempt)return;
+  scheduleIdle(()=>{if(!contextLost&&!suspended)updateTimeOfDay(director.localHour(nowDate()),true);});
+}
 window.__pelican={testWeatherLayer:new URLSearchParams(location.search).get('test')==='1'?weatherLayer:undefined,THREE,scene,camera,renderer,composer,bloomPass,sunLight,ride,bike,pelican,cam,
   getState:()=>({effects:weatherLayer.stats(),astronomy:astronomySun&&{sun:{...astronomySun},moon:{...astronomyMoon}},hour,night:env.night,mode:cam.mode,frames:frameCount,timeScale:ride.timeScale,greetingsAllowed,qualityTier,renderCost,weather:weatherState}),
   setTestDate:date=>{if(new URLSearchParams(location.search).get('test')==='1')dateProvider=date===null?()=>new Date():()=>new Date(date);},
@@ -206,4 +213,9 @@ window.__pelican={testWeatherLayer:new URLSearchParams(location.search).get('tes
   setTestWeather:weather=>{if(new URLSearchParams(location.search).get('test')==='1')setWeather(weather);}
 
 };
-resume();
+// Settle shader compilation before the first full-resolution frame and PMREM.
+if(window.__dayanIslandLifecycle?.attempt){degradeQuality();degradeQuality();}
+renderer.compileAsync(scene,camera).then(()=>{
+  if(document.documentElement.dataset.fallback==='true')return;
+  resume();scheduleEnvironment();
+}).catch(error=>window.__dayanIslandLifecycle?.fail('shader-initialization',error.message));

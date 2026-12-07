@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const { createWeatherService, parseOpenMeteo, parseMet, parseWttr, astronomy, dst, num, codeCondition } = require('../desktop/weather.cjs');
 const response = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 const location = { latitude: 31.2, longitude: 121.5, city: 'Shanghai', country_name: 'China', timezone: 'Asia/Shanghai' };
-const met = { properties: { timeseries: [{ time: '2026-11-29T06:00:00Z', data: { instant: { details: { air_temperature: 18, cloud_area_fraction: 92, wind_speed: 4 } }, next_1_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: 1.2 } } } }] } };
-const wttr = { current_condition: [{ temp_C: '8', weatherCode: '122', cloudcover: '95', weatherDesc: [{ value: 'Overcast' }] }] };
-const open = { current: { time: '2026-11-29T14:00', temperature_2m: 20, weather_code: 80, cloud_cover: 73 } };
+const met = { properties: { timeseries: [{ time: '2026-11-29T06:00:00Z', data: { instant: { details: { air_temperature: 18, relative_humidity: 67, cloud_area_fraction: 92, wind_speed: 4 } }, next_1_hours: { summary: { symbol_code: 'rain' }, details: { precipitation_amount: 1.2 } } } }] } };
+const wttr = { current_condition: [{ temp_C: '8', weatherCode: '122', humidity: '81', cloudcover: '95', weatherDesc: [{ value: 'Overcast' }] }] };
+const open = { current: { time: '2026-11-29T14:00', temperature_2m: 20, relative_humidity_2m: 58, weather_code: 80, cloud_cover: 73 } };
 (async () => {
   const checks = [];
   for (const invalid of [null, undefined, '', true, 'bad']) assert.equal(num(invalid), null);
@@ -13,6 +13,9 @@ const open = { current: { time: '2026-11-29T14:00', temperature_2m: 20, weather_
   for (const code of [65, 67, 82]) assert.equal(codeCondition(code), 'heavy-rain');
   for (const code of [61, 63, 66, 80, 81]) assert.equal(codeCondition(code), 'rain');
   for (const parser of [parseOpenMeteo, parseMet, parseWttr]) assert.throws(() => parser({}));
+  assert.equal(parseOpenMeteo(open).humidity, 58);
+  assert.equal(parseMet(met).humidity, 67);
+  assert.equal(parseWttr(wttr).humidity, 81);
   checks.push('null and corrupt payload rejection; WMO light/heavy showers');
   assert.equal(dst('America/New_York', new Date('2026-07-01T12:00Z')), true);
   assert.equal(dst('America/New_York', new Date('2026-01-01T12:00Z')), false);

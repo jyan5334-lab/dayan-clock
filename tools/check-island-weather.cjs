@@ -35,6 +35,12 @@ async function checkIslandWeather(browser,output){
     await page.waitForFunction(()=>window.__appReady,null,{timeout:90000});
     await page.evaluate(()=>window.__pelican.setTestDate('2026-11-29T13:00:00'));
     await mode('follow');
+    await weather('clear');
+    const clearLight=await page.evaluate(()=>({sun:window.__pelican.sunLight.intensity,hemi:window.__pelican.scene.children.find(item=>item.isHemisphereLight).intensity,environment:window.__pelican.scene.environmentIntensity}));
+    await weather('cloudy');
+    const cloudyLight=await page.evaluate(()=>({sun:window.__pelican.sunLight.intensity,hemi:window.__pelican.scene.children.find(item=>item.isHemisphereLight).intensity,environment:window.__pelican.scene.environmentIntensity}));
+    for(const key of ['sun','hemi','environment'])assert.ok(cloudyLight[key]>=clearLight[key]*.84,`cloud cover should not crush ${key} light: ${JSON.stringify({clearLight,cloudyLight})}`);
+    report.cloudyLight={clear:clearLight,cloudy:cloudyLight};
     const keys=['clear','partly-cloudy','cloudy','rain','heavy-rain','storm','fog','snow'];
     for(const key of keys){
       await weather(key);const before=await page.evaluate(()=>window.__pelican.getState().frames);await page.waitForTimeout(150);

@@ -7,7 +7,7 @@ const { RATIO, MIN_WIDTH, corners, fitBounds, resizeFromCorner } = require('./wi
 const { prepareUpdateInstall } = require('./update-install.cjs');
 const { createUpdateController } = require('./update-controller.cjs');
 const { saveUpdateSession, readUpdateSession, clearUpdateSession } = require('./update-session.cjs');
-const { createDesktopHost } = require('./windows-desktop.cjs');
+const { createDesktopHost, shouldPreserveHostedDesktop } = require('./windows-desktop.cjs');
 const { createRenderDiagnostics } = require('./render-diagnostics.cjs');
 const { createWallpaperControls } = require('./wallpaper-controls.cjs');
 const { createPresentationEditor } = require('./presentation-editor.cjs');
@@ -33,9 +33,10 @@ const PASSWORD_ITERATIONS = 210000;
 const UPDATE_REPOSITORY_API = 'https://api.github.com/repos/jyan5334-lab/dayan-clock/releases/latest';
 const UPDATE_PUBLIC_MANIFEST = 'https://github.com/jyan5334-lab/dayan-clock/releases/latest/download/update.json';
 const DEFAULT_CLOCK_EDIT_SHORTCUT = 'Control+Alt+F8';
-const DEFAULT_DISPLAY_SETTINGS = Object.freeze({ showAlmanac: true, showClockDate: true, dragClock: false, clockEditActive: false, clockScale: 1, clockDisplayId: null, clockPosition: Object.freeze({ x: 0, y: 0 }), modes: Object.freeze({ clock: false, watch: true, down: true, up: true }) });
+const DEFAULT_DISPLAY_SETTINGS = Object.freeze({ showAlmanac: true, showClockDate: true, showWeather: true, dragClock: false, clockEditActive: false, clockScale: 1, clockDisplayId: null, clockPosition: Object.freeze({ x: 0, y: 0 }), modes: Object.freeze({ clock: false, watch: true, down: true, up: true }) });
 let mainWindow, tray, trayMenu, state = {}, resizeSession, saveTimer, securityLocked = false, quitting = false, openedAtLogin = false, trayActionBusy = false, desktopReconcileTimer, trayReconcileInterval;
 let windowedBounds, presentationRequested = false, restoringBounds = false, restoreBoundsTimer, desktopWindowHosted = false;
+let desktopRefreshRetryTimer, desktopRefreshRetryCount = 0;
 let presentationDisplayId;
 let renderDiagnostics;
 let desktopHost, wallpaperControls, desktopHostDesired = false, desktopHostQueue = Promise.resolve(), desktopHostRequest = 0;
@@ -108,7 +109,7 @@ function normalizeDisplaySettings(value) {
   const bounded = item => Number.isFinite(item) ? Math.max(-1, Math.min(1, item)) : 0;
   const scale = Number.isFinite(value?.clockScale) ? Math.max(.7, Math.min(1.6, value.clockScale)) : 1;
   const displayId = value?.clockDisplayId === null || value?.clockDisplayId === undefined || value?.clockDisplayId === '' ? null : value.clockDisplayId;
-  return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: displayId, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
+  return { showAlmanac: value?.showAlmanac !== false, showClockDate: value?.showClockDate !== false, showWeather: value?.showWeather !== false, dragClock: value?.dragClock === true, clockEditActive: value?.clockEditActive === true, clockScale: scale, clockDisplayId: displayId, clockPosition: { x: bounded(position.x), y: bounded(position.y) }, modes: { clock: modes.clock === true, watch: modes.watch !== false, down: modes.down !== false, up: modes.up !== false } };
 }
 
 function normalizeWindowLayers(value) {
@@ -846,6 +847,7 @@ function setDesktopWindowMode(hosted, display) {
   desktopHostDesired = hosted;
   const request = ++desktopHostRequest;
   const window = mainWindow;
+  renderDiagnostics?.record('desktop-attach-request', { hosted, alreadyHosted: desktopWindowHosted, fullscreen: isPresentationFullscreen(), bounds: display?.bounds || presentationArea().bounds });
   desktopHostQueue = desktopHostQueue.catch(() => {}).then(async () => {
     if (request !== desktopHostRequest || window.isDestroyed()) return;
     if (hosted) {
@@ -868,12 +870,25 @@ function setDesktopWindowMode(hosted, display) {
     }
     else await desktopHost.detach(window);
     desktopWindowHosted = hosted;
+    if (hosted) desktopRefreshRetryCount = 0;
     if (request === desktopHostRequest) notify();
   }).catch(async error => {
     if (request !== desktopHostRequest || window.isDestroyed()) return;
     desktopHostDesired = desktopWindowHosted;
     console.error('Unable to apply desktop window mode:', error.message);
-    renderDiagnostics?.record('desktop-attach-failed', { openedAtLogin, error: error.message });
+    renderDiagnostics?.record('desktop-attach-failed', { openedAtLogin, alreadyHosted: desktopWindowHosted, retryCount: desktopRefreshRetryCount, error: error.message });
+    if (shouldPreserveHostedDesktop(hosted, desktopWindowHosted)) {
+      const retryable = /icon layer was not found|desktop parenting|desktop parent changed|desktop composition|desktop positioning|desktop resizing|did not respond/i.test(error?.message || '');
+      if (retryable && desktopRefreshRetryCount < 3) {
+        desktopRefreshRetryCount++;
+        clearTimeout(desktopRefreshRetryTimer);
+        desktopRefreshRetryTimer = setTimeout(() => {
+          if (desktopWindowHosted && presentationRequested && !securityLocked && !quitting) setDesktopWindowMode(true, presentationArea());
+        }, 900 * desktopRefreshRetryCount);
+      }
+      renderDiagnostics?.record('desktop-attach-preserved', { retryable, retryCount: desktopRefreshRetryCount, error: error.message });
+      return;
+    }
     if (hosted && !window.isDestroyed()) {
       await desktopHost.detach(window).catch(detachError => console.error('Unable to detach desktop window:', detachError.message));
       desktopHostDesired = desktopWindowHosted = false;
@@ -946,6 +961,10 @@ function notify() {
 
 function setupIPC() {
   ipcMain.handle('dayan:weather-state', event => trusted(event) ? weatherService?.getState() || null : null);
+  ipcMain.on('dayan:wallpaper-health', (event, value) => {
+    if (event.sender !== mainWindow?.webContents || !value || !['starting', 'running', 'context-lost', 'restoring', 'fallback'].includes(value.status)) return;
+    renderDiagnostics?.record('island-health', { status: value.status, reason: String(value.reason || '').slice(0, 240), attempt: Math.min(2, Math.max(0, Number(value.attempt) || 0)), display: String(value.display || '').slice(0, 64) });
+  });
   ipcMain.on('dayan:clock-drag-bounds', (event, rect) => {
     if (mainWindow && event.sender === mainWindow.webContents) clockPositionEditor.update(rect, presentationLayout());
   });
@@ -1397,6 +1416,7 @@ else {
     globalShortcut.unregisterAll();
     presentationEditor.close();
     clearTimeout(desktopReconcileTimer);
+    clearTimeout(desktopRefreshRetryTimer);
     clearTimeout(automaticUpdateTimer);
     clearTimeout(deferredUpdateTimer);
     dailyUpdateSchedule.stop();

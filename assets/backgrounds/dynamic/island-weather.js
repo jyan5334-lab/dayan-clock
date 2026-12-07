@@ -406,7 +406,7 @@ function createWeatherLayer(ctx) {
   function step(dt){
     if(disposed)return;
     elapsed+=dt;uniforms.wxTime.value=elapsed;
-    const rate=1-Math.exp(-dt*1.7);
+    const rate=1-Math.exp(-dt*3.4);
     for(const key of Object.keys(profile))profile[key]=mix(profile[key],target[key],rate);
     for(const [key,uniform] of [['rain','wxRain'],['snow','wxSnow'],['cloud','wxCloud'],['wet','wxWet'],['cover','wxCover'],['ice','wxIce'],['mist','wxMist']])uniforms[uniform].value=profile[key];
     uWind.value=1+profile.rain*2+profile.storm;
@@ -441,16 +441,17 @@ function createWeatherLayer(ctx) {
     colors.sky.copy(palette.skyDay).lerp(palette.stormSky,r*.84).lerp(palette.skyNight,n);
     colors.horizon.copy(palette.horizonDay).lerp(palette.stormHorizon,r*.88).lerp(palette.horizonNight,n);
     colors.bottom.copy(colors.horizon).multiplyScalar(.65);
-    const overcast=smooth(.3,1,c)*.93;
+    const overcast=smooth(.3,1,c)*.55;
+    const daytimeOvercast=overcast*(1-n);
     skyUniforms.uTop.value.lerp(colors.sky,overcast);
     skyUniforms.uHor.value.lerp(colors.horizon,overcast);
     skyUniforms.uBot.value.lerp(colors.bottom,overcast);
-    skyUniforms.uGlow.value.multiplyScalar(1-overcast*.98);
-    skyUniforms.uSunVis.value*=1-overcast;
-    sunLight.intensity*=1-overcast*.76;
+    skyUniforms.uGlow.value.multiplyScalar(1-daytimeOvercast*.28);
+    skyUniforms.uSunVis.value*=1-daytimeOvercast*.36;
+    sunLight.intensity*=1-daytimeOvercast*.24;
     sunLight.shadow.intensity=1-overcast*.86;
-    hemiLight.intensity*=1-r*.26-c*.11;
-    scene.environmentIntensity*=1-r*.4-c*.14;
+    hemiLight.intensity*=1-r*.14-c*.06;
+    scene.environmentIntensity*=1-r*.22-c*.08;
     colors.fog.copy(colors.horizon).lerp(palette.fogDay,.25*m*(1-n)).lerp(palette.fogNight,m*n*.8);
     scene.fog.color.lerp(colors.fog,overcast*.8+m*.2);
     scene.fog.near=mix(scene.fog.near,4,m);
